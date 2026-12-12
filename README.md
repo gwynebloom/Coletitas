@@ -41,7 +41,7 @@ To uninstall everything cleanly:
 - Wayland compositor, Vulkan ICD driver (e.g. RADV/ANV), and PipeWire (`pipewire-pulse`).
 
 ### Build & Install
-1. *(Optional, recommended for Direct3D 9/10/11)* Download the official [DXVK](https://github.com/doitsujin/dxvk/releases) release and place its `x64/` and `x32/` DLL folders into `./dxvk/` at the root of this repository:
+1. *(For Direct3D 9/10/11)* Download the official [DXVK](https://github.com/doitsujin/dxvk/releases) release and place its `x64/` and `x32/` DLL folders into `./dxvk/` at the root of this repository:
    ```text
    dxvk/
      x64/  (d3d9.dll, d3d10core.dll, d3d11.dll, dxgi.dll)
