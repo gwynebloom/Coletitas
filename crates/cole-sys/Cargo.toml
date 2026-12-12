@@ -1,0 +1,12 @@
+[package]
+name = "cole-sys"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "cole_sys"
+path = "src/lib.rs"
+crate-type = ["rlib"]

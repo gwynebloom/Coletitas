@@ -1,0 +1,15 @@
+[package]
+name = "ld-cole"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "ld_cole"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+cole-sys = { path = "../cole-sys" }

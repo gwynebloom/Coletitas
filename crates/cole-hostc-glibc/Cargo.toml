@@ -1,0 +1,15 @@
+[package]
+name = "cole-hostc-glibc"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "cole_hostc_glibc"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+cole-sys = { path = "../cole-sys" }

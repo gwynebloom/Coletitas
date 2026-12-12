@@ -1,0 +1,15 @@
+[Unit]
+Description=Nitori-Chan Windows 7 NT Executive Daemon
+After=local-fs.target systemd-binfmt.service
+Wants=systemd-binfmt.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/nitori
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

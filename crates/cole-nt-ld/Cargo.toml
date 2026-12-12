@@ -1,0 +1,11 @@
+[package]
+name = "cole-nt-ld"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "cole-nt-ld"
+path = "src/main.rs"
+
+[dependencies]
+rustix.workspace = true

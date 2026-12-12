@@ -1,0 +1,49 @@
+[workspace]
+resolver = "3"
+members = [
+    # Coletitas core & modular .so backends (glibc / Wayland / EGL / Vulkan / PipeWire)
+    "crates/cole-sys",
+    "crates/cole-hostc-glibc",
+    "crates/coletitas",
+    "crates/ld-cole",
+    "crates/cole-nt",
+    "crates/cole-crt",
+    "crates/cole-advapi",
+    "crates/cole-net",
+    "crates/cole-ole",
+    "crates/cole-dbg",
+    "crates/cole-ipc",
+    "crates/cole-ntsup",
+    "crates/cole-ui-wayland",
+    "crates/cole-gl-egl",
+    "crates/cole-gl-glx",
+    "crates/cole-gl-vk",
+    "crates/cole-audio-pipewire",
+    "crates/cole-tls-openssl",
+    # Coletitas NT Executive & Syscall Loader
+    "crates/cole-exec",
+    "crates/cole-nt-ld",
+    "crates/cole-win32k",
+]
+
+[workspace.package]
+edition = "2024"
+version = "0.4.0-alpha.1"
+authors = ["Ezequiel Gonzalez (Gwynebloom)"]
+license = "GPL-2.0-only"
+repository = "https://github.com/gwynebloom/Coletitas"
+homepage = "https://github.com/gwynebloom/Coletitas"
+description = "Pure-Rust Windows PE64/PE32 compatibility layer for Linux"
+
+[workspace.dependencies]
+rustix = { version = "1.0", features = ["fs", "mount", "net", "process", "system", "mm"] }
+
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = false
+lto = "thin"
+codegen-units = 1
+
+[profile.dev]
+panic = "abort"

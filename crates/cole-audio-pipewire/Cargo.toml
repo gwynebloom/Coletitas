@@ -1,0 +1,14 @@
+[package]
+name = "cole-audio-pipewire"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "cole_audio_pipewire"
+crate-type = ["cdylib"]
+
+[dependencies]
+cole-sys = { path = "../cole-sys" }

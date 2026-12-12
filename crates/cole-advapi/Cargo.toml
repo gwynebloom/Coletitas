@@ -1,0 +1,14 @@
+[package]
+name = "cole-advapi"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "cole_advapi"
+crate-type = ["cdylib"]
+
+[dependencies]
+cole-sys = { path = "../cole-sys" }

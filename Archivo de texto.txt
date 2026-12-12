@@ -1,0 +1,27 @@
+mkdir -p /windows
+cp -a /mnt/host_win7/* /windows/
+sync
+
+
+install -m 755 /mnt/host_win7/nitori-ld /usr/local/bin/nitori-ld
+sync
+nitori-ld /windows/Windows/System32/smss.exe
+
+install -m 755 /mnt/host_win7/nitori-ld /usr/local/bin/nitori-ld && sync && nitori-ld /windows/Windows/System32/smss.exe
+
+pacman -Syu weston mesa vulkan-virtio seatd
+systemctl enable --now seatd
+
+
+coletitas /mnt/host_win7/MuseDash/MuseDash.exe
+
+/mnt/host_win7/install-vm.sh
+
+
+coletitas /mnt/host_win7/MesuGakiGal/MesugakiGal.exe
+
+su - gwynebloom -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 coletitas /mnt/host_win7/MesuGakiGal/MesugakiGal.exe'
+
+su - gwynebloom -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 coletitas /mnt/host_win7/gal/gal.exe'
+
+su - gwynebloom -c 'XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 coletitas /mnt/host_win7/gal/gal.exe -force-d3d11'

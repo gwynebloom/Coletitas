@@ -1,0 +1,30 @@
+# Rust / Cargo build outputs
+target/
+dist/
+win7_root/
+Cargo.lock
+
+# External DXVK binaries (bundled in releases, not tracked in git)
+dxvk/
+
+# Release archives & disk images
+*.tar.gz
+*.tar.xz
+*.zip
+*.img
+*.qcow2
+
+# Runtime caches, logs & core dumps
+*.log
+*.dxvk-cache
+*.dxvk.bin
+core
+core.*
+
+# Editors & OS metadata
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
