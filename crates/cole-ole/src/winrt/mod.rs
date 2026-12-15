@@ -437,7 +437,83 @@ pub unsafe fn CoSetProxyBlanket(
 }
 }
 
-// Objeto COM dummy para CoCreateFreeThreadedMarshaler (evita crash cuando Unity/Mono pide marshaler)
+const E_FAIL: i32 = -2147467259; // 0x80004005
+const CONTEXT_E_NOTRANSACTION: i32 = -2147164158; // 0x8004E002
+
+const IID_IUNKNOWN: Guid = Guid {
+    data1: 0x0000_0000,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_IMARSHAL: Guid = Guid {
+    data1: 0x0000_0003,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_ISTREAM: Guid = Guid {
+    data1: 0x0000_000C,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_IAGILEOBJECT: Guid = Guid {
+    data1: 0x94EA_2B94,
+    data2: 0xE9CC,
+    data3: 0x49E0,
+    data4: [0xC0, 0xFF, 0xEE, 0x64, 0xCA, 0x8F, 0x5B, 0x90],
+};
+const IID_ICOMTHREADINGINFO: Guid = Guid {
+    data1: 0x0000_01CE,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_ICONTEXTCALLBACK: Guid = Guid {
+    data1: 0x0000_01DA,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_IOBJECTCONTEXTINFO: Guid = Guid {
+    data1: 0x75B5_2DDB,
+    data2: 0xE8ED,
+    data3: 0x11D1,
+    data4: [0x93, 0xEA, 0x00, 0xC0, 0x4F, 0xB9, 0x60, 0x3F],
+};
+const IID_IOBJCONTEXT: Guid = Guid {
+    data1: 0x0000_01C6,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const IID_ICONTEXT: Guid = Guid {
+    data1: 0x0000_01C0,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+const CLSID_INPROC_FREE_MARSHALER: Guid = Guid {
+    data1: 0x0000_033A,
+    data2: 0x0000,
+    data3: 0x0000,
+    data4: [0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46],
+};
+
+#[inline]
+unsafe fn guid_eq(riid: *const Guid, target: &Guid) -> bool {
+    if riid.is_null() {
+        return false;
+    }
+    let g = ptr::read_unaligned(riid);
+    g.data1 == target.data1
+        && g.data2 == target.data2
+        && g.data3 == target.data3
+        && g.data4 == target.data4
+}
+
+// Vtable base IUnknown (usada también por VariantClear/VariantCopy y ComMarshalStream)
 #[repr(C)]
 struct DummyComVtbl {
     query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
@@ -446,47 +522,543 @@ struct DummyComVtbl {
 }
 
 cole_sys::cole_winapi! {
-unsafe fn dummy_qi(
-    this: *mut c_void,
-    _riid: *const Guid,
-    ppv: *mut *mut c_void,
-) -> i32 {
+unsafe fn static_com_add_ref(_this: *mut c_void) -> u32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn static_com_release(_this: *mut c_void) -> u32 {
+    1
+}
+}
+
+// ---------------------------------------------------------------------------
+// Free-Threaded Marshaler (IMarshal + IAgileObject)
+// ---------------------------------------------------------------------------
+
+#[repr(C)]
+struct IMarshalVtbl {
+    query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    add_ref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    release: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    get_unmarshal_class: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut c_void, u32, *mut c_void, u32, *mut Guid) -> i32),
+    get_marshal_size_max: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut c_void, u32, *mut c_void, u32, *mut u32) -> i32),
+    marshal_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut c_void, *const Guid, *mut c_void, u32, *mut c_void, u32) -> i32),
+    unmarshal_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    release_marshal_data: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut c_void) -> i32),
+    disconnect_object: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, u32) -> i32),
+}
+
+#[repr(C)]
+struct FtmComObj {
+    lp_vtbl: *const IMarshalVtbl,
+}
+unsafe impl Sync for FtmComObj {}
+
+cole_sys::cole_winapi! {
+unsafe fn ftm_qi(this: *mut c_void, riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
     if ppv.is_null() {
         return E_INVALIDARG;
     }
-    *ppv = this;
+    *ppv = ptr::null_mut();
+    if guid_eq(riid, &IID_IUNKNOWN) || guid_eq(riid, &IID_IMARSHAL) || guid_eq(riid, &IID_IAGILEOBJECT) {
+        *ppv = this;
+        return S_OK;
+    }
+    E_NOINTERFACE
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ftm_get_unmarshal_class(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    _pv: *mut c_void,
+    _dw_dest_ctx: u32,
+    _pv_dest_ctx: *mut c_void,
+    _mshlflags: u32,
+    p_cid: *mut Guid,
+) -> i32 {
+    if p_cid.is_null() {
+        return E_INVALIDARG;
+    }
+    ptr::write_unaligned(p_cid, CLSID_INPROC_FREE_MARSHALER);
     S_OK
 }
 }
 
 cole_sys::cole_winapi! {
-unsafe fn dummy_add_ref(_this: *mut c_void) -> u32 {
-    1
+unsafe fn ftm_get_marshal_size_max(
+    _this: *mut c_void,
+    _riid: *const Guid,
+    _pv: *mut c_void,
+    _dw_dest_ctx: u32,
+    _pv_dest_ctx: *mut c_void,
+    _mshlflags: u32,
+    p_size: *mut u32,
+) -> i32 {
+    if p_size.is_null() {
+        return E_INVALIDARG;
+    }
+    *p_size = (core::mem::size_of::<usize>() + 16) as u32;
+    S_OK
 }
 }
 
 cole_sys::cole_winapi! {
-unsafe fn dummy_release(_this: *mut c_void) -> u32 {
-    1
+unsafe fn ftm_marshal_interface(
+    _this: *mut c_void,
+    p_stm: *mut c_void,
+    _riid: *const Guid,
+    pv: *mut c_void,
+    _dw_dest_ctx: u32,
+    _pv_dest_ctx: *mut c_void,
+    _mshlflags: u32,
+) -> i32 {
+    if p_stm.is_null() || pv.is_null() {
+        return E_INVALIDARG;
+    }
+    // AddRef sobre pv (slot 1) y escribir puntero en p_stm (IStream::Write = slot 4)
+    let pv_vtbl = *(pv as *const *const usize);
+    if !pv_vtbl.is_null() {
+        let addref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32) =
+            core::mem::transmute(*pv_vtbl.add(1));
+        let _ = addref(pv);
+    }
+    let stm_vtbl = *(p_stm as *const *const usize);
+    if !stm_vtbl.is_null() {
+        let write_fn: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const c_void, u32, *mut u32) -> i32) =
+            core::mem::transmute(*stm_vtbl.add(4));
+        let raw_ptr = pv as usize;
+        let mut written = 0u32;
+        return write_fn(
+            p_stm,
+            (&raw const raw_ptr) as *const c_void,
+            core::mem::size_of::<usize>() as u32,
+            &mut written,
+        );
+    }
+    S_OK
 }
 }
 
-static DUMMY_FTM_VTBL: DummyComVtbl = DummyComVtbl {
-    query_interface: dummy_qi,
-    add_ref: dummy_add_ref,
-    release: dummy_release,
+cole_sys::cole_winapi! {
+unsafe fn ftm_unmarshal_interface(
+    _this: *mut c_void,
+    p_stm: *mut c_void,
+    riid: *const Guid,
+    ppv: *mut *mut c_void,
+) -> i32 {
+    if ppv.is_null() {
+        return E_INVALIDARG;
+    }
+    *ppv = ptr::null_mut();
+    if p_stm.is_null() {
+        return E_INVALIDARG;
+    }
+    let stm_vtbl = *(p_stm as *const *const usize);
+    if stm_vtbl.is_null() {
+        return E_FAIL;
+    }
+    let read_fn: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut c_void, u32, *mut u32) -> i32) =
+        core::mem::transmute(*stm_vtbl.add(3));
+    let mut raw_ptr: usize = 0;
+    let mut read_bytes = 0u32;
+    let hr = read_fn(
+        p_stm,
+        (&raw mut raw_ptr) as *mut c_void,
+        core::mem::size_of::<usize>() as u32,
+        &mut read_bytes,
+    );
+    if hr < 0 || raw_ptr == 0 {
+        return E_FAIL;
+    }
+    let punk = raw_ptr as *mut c_void;
+    let pv_vtbl = *(punk as *const *const usize);
+    if !pv_vtbl.is_null() && !riid.is_null() {
+        let qi: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32) =
+            core::mem::transmute(*pv_vtbl.add(0));
+        let rel: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32) =
+            core::mem::transmute(*pv_vtbl.add(2));
+        let qhr = qi(punk, riid, ppv);
+        let _ = rel(punk);
+        return qhr;
+    }
+    *ppv = punk;
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ftm_release_marshal_data(_this: *mut c_void, _p_stm: *mut c_void) -> i32 {
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ftm_disconnect_object(_this: *mut c_void, _dw_reserved: u32) -> i32 {
+    S_OK
+}
+}
+
+static COLE_FTM_VTBL: IMarshalVtbl = IMarshalVtbl {
+    query_interface: ftm_qi,
+    add_ref: static_com_add_ref,
+    release: static_com_release,
+    get_unmarshal_class: ftm_get_unmarshal_class,
+    get_marshal_size_max: ftm_get_marshal_size_max,
+    marshal_interface: ftm_marshal_interface,
+    unmarshal_interface: ftm_unmarshal_interface,
+    release_marshal_data: ftm_release_marshal_data,
+    disconnect_object: ftm_disconnect_object,
 };
+
+static COLE_FTM_OBJ: FtmComObj = FtmComObj {
+    lp_vtbl: &COLE_FTM_VTBL,
+};
+
+// ---------------------------------------------------------------------------
+// Objeto de Contexto COM (CoGetObjectContext / CoGetContextToken):
+//   - IComThreadingInfo ({000001CE-...})
+//   - IContextCallback  ({000001DA-...})
+//   - IObjectContextInfo({75B52DDB-...})
+//   - IObjContext / IContext ({000001C6-...}, {000001C0-...})
+// ---------------------------------------------------------------------------
 
 #[repr(C)]
-struct DummyComObj {
-    lp_vtbl: *const DummyComVtbl,
+struct IComThreadingInfoVtbl {
+    query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    add_ref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    release: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    get_current_apartment_type: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut i32) -> i32),
+    get_current_thread_type: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut i32) -> i32),
+    get_current_logical_thread_id: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut Guid) -> i32),
+    set_current_logical_thread_id: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid) -> i32),
 }
 
-static DUMMY_FTM_OBJ: DummyComObj = DummyComObj {
-    lp_vtbl: &DUMMY_FTM_VTBL,
+#[repr(C)]
+struct ComThreadingInfoObj {
+    lp_vtbl: *const IComThreadingInfoVtbl,
+}
+unsafe impl Sync for ComThreadingInfoObj {}
+
+type PfnContextCall = cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32);
+
+#[repr(C)]
+struct IContextCallbackVtbl {
+    query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    add_ref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    release: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    context_callback: cole_sys::cole_winapi_ty!(unsafe fn(
+        *mut c_void,
+        Option<PfnContextCall>,
+        *mut c_void,
+        *const Guid,
+        i32,
+        *mut c_void,
+    ) -> i32),
+}
+
+#[repr(C)]
+struct ContextCallbackObj {
+    lp_vtbl: *const IContextCallbackVtbl,
+}
+unsafe impl Sync for ContextCallbackObj {}
+
+#[repr(C)]
+struct IObjectContextInfoVtbl {
+    query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    add_ref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    release: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    is_in_transaction: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    get_transaction: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut *mut c_void) -> i32),
+    get_transaction_id: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut Guid) -> i32),
+    get_activity_id: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut Guid) -> i32),
+    get_context_id: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut Guid) -> i32),
+}
+
+#[repr(C)]
+struct ObjectContextInfoObj {
+    lp_vtbl: *const IObjectContextInfoVtbl,
+}
+unsafe impl Sync for ObjectContextInfoObj {}
+
+#[repr(C)]
+struct IObjContextVtbl {
+    query_interface: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32),
+    add_ref: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    release: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> u32),
+    set_property: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, u32, *mut c_void) -> i32),
+    remove_property: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid) -> i32),
+    get_property: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *const Guid, *mut u32, *mut *mut c_void) -> i32),
+    enum_context_props: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void, *mut *mut c_void) -> i32),
+    reserved1: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved2: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved3: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved4: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved5: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved6: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+    reserved7: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32),
+}
+
+#[repr(C)]
+struct ObjContextObj {
+    lp_vtbl: *const IObjContextVtbl,
+}
+unsafe impl Sync for ObjContextObj {}
+
+cole_sys::cole_winapi! {
+unsafe fn cole_ctx_qi(_this: *mut c_void, riid: *const Guid, ppv: *mut *mut c_void) -> i32 {
+    if ppv.is_null() {
+        return E_INVALIDARG;
+    }
+    *ppv = ptr::null_mut();
+    if guid_eq(riid, &IID_ICOMTHREADINGINFO) || guid_eq(riid, &IID_IUNKNOWN) {
+        *ppv = (&raw const COLE_THREADING_INFO_OBJ) as *mut c_void;
+        return S_OK;
+    }
+    if guid_eq(riid, &IID_ICONTEXTCALLBACK) {
+        *ppv = (&raw const COLE_CONTEXT_CALLBACK_OBJ) as *mut c_void;
+        return S_OK;
+    }
+    if guid_eq(riid, &IID_IOBJECTCONTEXTINFO) {
+        *ppv = (&raw const COLE_OBJECT_CONTEXT_INFO_OBJ) as *mut c_void;
+        return S_OK;
+    }
+    if guid_eq(riid, &IID_IOBJCONTEXT) || guid_eq(riid, &IID_ICONTEXT) {
+        *ppv = (&raw const COLE_IOBJ_CONTEXT_OBJ) as *mut c_void;
+        return S_OK;
+    }
+    E_NOINTERFACE
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_apt_type(_this: *mut c_void, p_apt: *mut i32) -> i32 {
+    if p_apt.is_null() {
+        return E_INVALIDARG;
+    }
+    let kind = RO_INIT_KIND.load(Ordering::Acquire);
+    *p_apt = if kind == RO_INIT_SINGLETHREADED { 0 } else { 1 }; // APTTYPE_STA=0, APTTYPE_MTA=1
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_thd_type(_this: *mut c_void, p_thd: *mut i32) -> i32 {
+    if p_thd.is_null() {
+        return E_INVALIDARG;
+    }
+    let kind = RO_INIT_KIND.load(Ordering::Acquire);
+    *p_thd = if kind == RO_INIT_SINGLETHREADED { 0 } else { 1 }; // THDTYPE_PROCESSMESSAGES=0, THDTYPE_BLOCKMESSAGES=1
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_logical_tid(_this: *mut c_void, p_guid: *mut Guid) -> i32 {
+    if p_guid.is_null() {
+        return E_INVALIDARG;
+    }
+    let tid = pthread_self() as u64;
+    let b = tid.to_le_bytes();
+    ptr::write_unaligned(
+        p_guid,
+        Guid {
+            data1: 0xC01E_717A,
+            data2: 0x0002,
+            data3: 0x4000,
+            data4: b,
+        },
+    );
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_set_logical_tid(_this: *mut c_void, _rguid: *const Guid) -> i32 {
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_callback(
+    _this: *mut c_void,
+    pfn_callback: Option<PfnContextCall>,
+    p_param: *mut c_void,
+    _riid: *const Guid,
+    _i_method: i32,
+    _p_unk: *mut c_void,
+) -> i32 {
+    match pfn_callback {
+        Some(cb) => cb(p_param),
+        None => E_INVALIDARG,
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_is_in_tx(_this: *mut c_void) -> i32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_tx(_this: *mut c_void, pp_tx: *mut *mut c_void) -> i32 {
+    if !pp_tx.is_null() {
+        *pp_tx = ptr::null_mut();
+    }
+    CONTEXT_E_NOTRANSACTION
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_tx_id(_this: *mut c_void, _p_guid: *mut Guid) -> i32 {
+    CONTEXT_E_NOTRANSACTION
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_activity_id(_this: *mut c_void, p_guid: *mut Guid) -> i32 {
+    if p_guid.is_null() {
+        return E_INVALIDARG;
+    }
+    ptr::write_unaligned(
+        p_guid,
+        Guid {
+            data1: 0xC01E_717A,
+            data2: 0x0003,
+            data3: 0x4000,
+            data4: [0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01],
+        },
+    );
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn ctx_get_context_id(_this: *mut c_void, p_guid: *mut Guid) -> i32 {
+    if p_guid.is_null() {
+        return E_INVALIDARG;
+    }
+    ptr::write_unaligned(
+        p_guid,
+        Guid {
+            data1: 0xC01E_717A,
+            data2: 0x0001,
+            data3: 0x4000,
+            data4: [0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01],
+        },
+    );
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn objctx_set_prop(_this: *mut c_void, _rpolicy: *const Guid, _flags: u32, _punk: *mut c_void) -> i32 {
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn objctx_remove_prop(_this: *mut c_void, _rpolicy: *const Guid) -> i32 {
+    S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn objctx_get_prop(
+    _this: *mut c_void,
+    _rpolicy: *const Guid,
+    p_flags: *mut u32,
+    pp_unk: *mut *mut c_void,
+) -> i32 {
+    if !p_flags.is_null() {
+        *p_flags = 0;
+    }
+    if !pp_unk.is_null() {
+        *pp_unk = ptr::null_mut();
+    }
+    E_FAIL
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn objctx_enum_props(_this: *mut c_void, pp_enum: *mut *mut c_void) -> i32 {
+    if !pp_enum.is_null() {
+        *pp_enum = ptr::null_mut();
+    }
+    E_NOTIMPL
+}
+}
+
+cole_sys::cole_winapi! {
+unsafe fn objctx_reserved(_this: *mut c_void) -> i32 {
+    E_NOTIMPL
+}
+}
+
+static COLE_THREADING_INFO_VTBL: IComThreadingInfoVtbl = IComThreadingInfoVtbl {
+    query_interface: cole_ctx_qi,
+    add_ref: static_com_add_ref,
+    release: static_com_release,
+    get_current_apartment_type: ctx_get_apt_type,
+    get_current_thread_type: ctx_get_thd_type,
+    get_current_logical_thread_id: ctx_get_logical_tid,
+    set_current_logical_thread_id: ctx_set_logical_tid,
 };
 
-unsafe impl Sync for DummyComObj {}
+static COLE_THREADING_INFO_OBJ: ComThreadingInfoObj = ComThreadingInfoObj {
+    lp_vtbl: &COLE_THREADING_INFO_VTBL,
+};
+
+static COLE_CONTEXT_CALLBACK_VTBL: IContextCallbackVtbl = IContextCallbackVtbl {
+    query_interface: cole_ctx_qi,
+    add_ref: static_com_add_ref,
+    release: static_com_release,
+    context_callback: ctx_callback,
+};
+
+static COLE_CONTEXT_CALLBACK_OBJ: ContextCallbackObj = ContextCallbackObj {
+    lp_vtbl: &COLE_CONTEXT_CALLBACK_VTBL,
+};
+
+static COLE_OBJECT_CONTEXT_INFO_VTBL: IObjectContextInfoVtbl = IObjectContextInfoVtbl {
+    query_interface: cole_ctx_qi,
+    add_ref: static_com_add_ref,
+    release: static_com_release,
+    is_in_transaction: ctx_is_in_tx,
+    get_transaction: ctx_get_tx,
+    get_transaction_id: ctx_get_tx_id,
+    get_activity_id: ctx_get_activity_id,
+    get_context_id: ctx_get_context_id,
+};
+
+static COLE_OBJECT_CONTEXT_INFO_OBJ: ObjectContextInfoObj = ObjectContextInfoObj {
+    lp_vtbl: &COLE_OBJECT_CONTEXT_INFO_VTBL,
+};
+
+static COLE_IOBJ_CONTEXT_VTBL: IObjContextVtbl = IObjContextVtbl {
+    query_interface: cole_ctx_qi,
+    add_ref: static_com_add_ref,
+    release: static_com_release,
+    set_property: objctx_set_prop,
+    remove_property: objctx_remove_prop,
+    get_property: objctx_get_prop,
+    enum_context_props: objctx_enum_props,
+    reserved1: objctx_reserved,
+    reserved2: objctx_reserved,
+    reserved3: objctx_reserved,
+    reserved4: objctx_reserved,
+    reserved5: objctx_reserved,
+    reserved6: objctx_reserved,
+    reserved7: objctx_reserved,
+};
+
+static COLE_IOBJ_CONTEXT_OBJ: ObjContextObj = ObjContextObj {
+    lp_vtbl: &COLE_IOBJ_CONTEXT_VTBL,
+};
 
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
@@ -498,7 +1070,7 @@ pub unsafe fn CoCreateFreeThreadedMarshaler(
     if ppunk_marshal.is_null() {
         return E_INVALIDARG;
     }
-    *ppunk_marshal = (&raw const DUMMY_FTM_OBJ) as *mut c_void;
+    *ppunk_marshal = (&raw const COLE_FTM_OBJ) as *mut c_void;
     S_OK
 }
 }
@@ -1101,7 +1673,7 @@ pub unsafe fn CoGetContextToken(p_token: *mut usize) -> i32 {
     if p_token.is_null() {
         return E_INVALIDARG;
     }
-    *p_token = (&raw const DUMMY_FTM_OBJ) as usize;
+    *p_token = (&raw const COLE_IOBJ_CONTEXT_OBJ) as usize;
     S_OK
 }
 }
@@ -1126,15 +1698,11 @@ pub unsafe fn CoGetApartmentType(
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
 pub unsafe fn CoGetObjectContext(
-    _riid: *const Guid,
+    riid: *const Guid,
     ppv: *mut *mut c_void,
 ) -> i32 {
     cole_sys::log::cole_trace_api("CoGetObjectContext");
-    if ppv.is_null() {
-        return E_INVALIDARG;
-    }
-    *ppv = (&raw const DUMMY_FTM_OBJ) as *mut c_void;
-    S_OK
+    cole_ctx_qi((&raw const COLE_IOBJ_CONTEXT_OBJ) as *mut c_void, riid, ppv)
 }
 }
 
@@ -1623,16 +2191,20 @@ struct ComMarshalStream {
 cole_sys::cole_winapi! {
 unsafe fn mstream_qi(
     this: *mut c_void,
-    _riid: *const Guid,
+    riid: *const Guid,
     ppv: *mut *mut c_void,
 ) -> i32 {
     if ppv.is_null() {
         return E_INVALIDARG;
     }
-    *ppv = this;
-    let s = this as *mut ComMarshalStream;
-    (*s).ref_count.fetch_add(1, Ordering::Relaxed);
-    S_OK
+    *ppv = ptr::null_mut();
+    if guid_eq(riid, &IID_IUNKNOWN) || guid_eq(riid, &IID_ISTREAM) {
+        *ppv = this;
+        let s = this as *mut ComMarshalStream;
+        (*s).ref_count.fetch_add(1, Ordering::Relaxed);
+        return S_OK;
+    }
+    E_NOINTERFACE
 }
 }
 

@@ -1037,14 +1037,7 @@ pub unsafe fn PeekMessageW(
             EMPTY_PEEKS.store(0, Ordering::Relaxed);
             return 1;
         }
-        // Anti busy-loop: tras 64 peeks vacíos seguidos, ceder 1 ms.
-        if EMPTY_PEEKS.fetch_add(1, Ordering::Relaxed) >= 63 {
-            EMPTY_PEEKS.store(0, Ordering::Relaxed);
-            unsafe extern "C" {
-                fn usleep(us: u32) -> i32;
-            }
-            usleep(1000);
-        }
+        // PeekMessageW en Win32 nunca duerme; el frame pacing lo maneja VSync / el juego.
         0
     }
 }

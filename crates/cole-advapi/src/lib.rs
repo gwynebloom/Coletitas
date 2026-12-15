@@ -1,6 +1,6 @@
 //! `libcole-advapi.so` — Registro de Windows, Seguridad, Criptografía (Advapi32, BCrypt, Crypt32, WinTrust, ETW) 100% `no_std`.
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 #[path = "advapi/mod.rs"]
 pub mod cole_advapi;
@@ -118,6 +118,15 @@ pub unsafe extern "C" fn cole_advapi_resolve_symbol(name: *const u8, len: usize)
         b"EventRegister" => return fn_addr(crate::cole_advapi::EventRegister as *const ()),
         b"EventUnregister" => return fn_addr(crate::cole_advapi::EventUnregister as *const ()),
         b"EventWriteTransfer" => return fn_addr(crate::cole_advapi::EventWriteTransfer as *const ()),
+        b"EventWrite" => return fn_addr(cole_advapi_event_write as *const ()),
+        b"EventSetInformation" => return fn_addr(cole_advapi_event_set_information as *const ()),
+        b"EventWriteEx" => return fn_addr(cole_advapi_event_write_ex as *const ()),
+        b"EventWriteString" => return fn_addr(cole_advapi_event_write_string as *const ()),
+        b"EventActivityIdControl" => return fn_addr(cole_advapi_event_activity_id_control as *const ()),
+        b"EventEnabled" => return fn_addr(cole_advapi_event_enabled as *const ()),
+        b"EventProviderEnabled" => return fn_addr(cole_advapi_event_provider_enabled as *const ()),
+        b"SetKernelObjectSecurity" => return fn_addr(cole_advapi_set_kernel_object_security as *const ()),
+        b"SetThreadToken" => return fn_addr(cole_advapi_set_thread_token as *const ()),
         b"RegisterEventSourceW" => return fn_addr(crate::cole_advapi::RegisterEventSourceW as *const ()),
         b"DeregisterEventSource" => return fn_addr(crate::cole_advapi::DeregisterEventSource as *const ()),
         b"ReportEventW" => return fn_addr(crate::cole_advapi::ReportEventW as *const ()),
@@ -171,3 +180,122 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_write(
+    reg_handle: u64,
+    desc: *const core::ffi::c_void,
+    user_data_count: u32,
+    user_data: *const core::ffi::c_void,
+) -> u32 {
+    let _ = (reg_handle, desc, user_data_count, user_data);
+    0 // ERROR_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_set_kernel_object_security(
+    _handle: *mut core::ffi::c_void,
+    _sec_info: u32,
+    _sec_desc: *mut core::ffi::c_void,
+) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_set_thread_token(
+    _thread: *mut core::ffi::c_void,
+    _token: *mut core::ffi::c_void,
+) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_set_information(
+    _reg_handle: u64,
+    _info_class: u32,
+    _event_info: *const core::ffi::c_void,
+    _info_len: u32,
+) -> u32 {
+    0 // ERROR_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_write_ex(
+    _reg_handle: u64,
+    _desc: *const core::ffi::c_void,
+    _filter: u64,
+    _flags: u32,
+    _activity_id: *const core::ffi::c_void,
+    _related_activity_id: *const core::ffi::c_void,
+    _user_data_count: u32,
+    _user_data: *const core::ffi::c_void,
+) -> u32 {
+    0 // ERROR_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_write_string(
+    _reg_handle: u64,
+    _level: u8,
+    _keyword: u64,
+    _string: *const u16,
+) -> u32 {
+    0 // ERROR_SUCCESS
+}
+}
+
+static ETW_ACTIVITY_GUID: cole_sys::types::SyncCell<[u8; 16]> = cole_sys::types::SyncCell::new([0u8; 16]);
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_activity_id_control(
+    control_code: u32,
+    activity_id: *mut u8,
+) -> u32 {
+    if activity_id.is_null() {
+        return 87; // ERROR_INVALID_PARAMETER
+    }
+    let cur = &mut *ETW_ACTIVITY_GUID.get();
+    match control_code {
+        1 => { // EVENT_ACTIVITY_CTRL_GET_ID
+            core::ptr::copy_nonoverlapping(cur.as_ptr(), activity_id, 16);
+        }
+        2 => { // EVENT_ACTIVITY_CTRL_SET_ID
+            core::ptr::copy_nonoverlapping(activity_id, cur.as_mut_ptr(), 16);
+        }
+        3 => { // EVENT_ACTIVITY_CTRL_CREATE_ID
+            let _ = cole_sys::posix::getrandom(activity_id, 16, 0);
+        }
+        4 => { // EVENT_ACTIVITY_CTRL_GET_SET_ID
+            let mut tmp = [0u8; 16];
+            core::ptr::copy_nonoverlapping(cur.as_ptr(), tmp.as_mut_ptr(), 16);
+            core::ptr::copy_nonoverlapping(activity_id, cur.as_mut_ptr(), 16);
+            core::ptr::copy_nonoverlapping(tmp.as_ptr(), activity_id, 16);
+        }
+        5 => { // EVENT_ACTIVITY_CTRL_CREATE_SET_ID
+            let mut tmp = [0u8; 16];
+            core::ptr::copy_nonoverlapping(cur.as_ptr(), tmp.as_mut_ptr(), 16);
+            let _ = cole_sys::posix::getrandom(cur.as_mut_ptr(), 16, 0);
+            core::ptr::copy_nonoverlapping(tmp.as_ptr(), activity_id, 16);
+        }
+        _ => return 87,
+    }
+    0 // ERROR_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_enabled(_reg_handle: u64, _desc: *const core::ffi::c_void) -> u8 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn cole_advapi_event_provider_enabled(_reg_handle: u64, _level: u8, _keyword: u64) -> u8 {
+    0
+}
+}

@@ -1,6 +1,6 @@
 //! `libcole-ole.so` — Subsistemas COM, OLE32, OLEAUT32 (`BSTR`, `VARIANT`, `SAFEARRAY`), WinRT (`HSTRING`), Shell32, Shlwapi y Propsys 100% `no_std`.
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 #[path = "winrt/mod.rs"]
 pub mod cole_winrt;
@@ -103,6 +103,23 @@ pub unsafe extern "C" fn cole_ole_resolve_symbol(name: *const u8, len: usize) ->
         b"CLSIDFromProgIDEx" => return fn_addr(crate::cole_winrt::CLSIDFromProgIDEx as *const ()),
         b"StringFromCLSID" => return fn_addr(crate::cole_winrt::StringFromCLSID as *const ()),
         b"CLSIDFromString" => return fn_addr(crate::cole_winrt::CLSIDFromString as *const ()),
+        b"CoGetClassObject" => return fn_addr(CoGetClassObject as *const ()),
+        b"CoGetMarshalSizeMax" => return fn_addr(CoGetMarshalSizeMax as *const ()),
+        b"CoMarshalInterface" => return fn_addr(CoMarshalInterface as *const ()),
+        b"CoUnmarshalInterface" => return fn_addr(CoUnmarshalInterface as *const ()),
+        b"CoReleaseMarshalData" => return fn_addr(CoReleaseMarshalData as *const ()),
+        b"CoRegisterInitializeSpy" => return fn_addr(CoRegisterInitializeSpy as *const ()),
+        b"CoRevokeInitializeSpy" => return fn_addr(CoRevokeInitializeSpy as *const ()),
+        b"CoWaitForMultipleHandles" => return fn_addr(CoWaitForMultipleHandles as *const ()),
+        b"SafeArrayAllocDescriptorEx" => return fn_addr(SafeArrayAllocDescriptorEx as *const ()),
+        b"SafeArrayAllocDescriptor" => return fn_addr(SafeArrayAllocDescriptor as *const ()),
+        b"SafeArrayAllocData" => return fn_addr(SafeArrayAllocData as *const ()),
+        b"SafeArraySetRecordInfo" => return fn_addr(SafeArraySetRecordInfo as *const ()),
+        b"LoadRegTypeLib" => return fn_addr(LoadRegTypeLib as *const ()),
+        b"QueryPathOfRegTypeLib" => return fn_addr(QueryPathOfRegTypeLib as *const ()),
+        b"LoadTypeLibEx" => return fn_addr(LoadTypeLibEx as *const ()),
+        b"VarCyFromDec" => return fn_addr(VarCyFromDec as *const ()),
+        b"GetRecordInfoFromTypeInfo" => return fn_addr(GetRecordInfoFromTypeInfo as *const ()),
         _ => 0,
     }
 }
@@ -124,23 +141,35 @@ pub unsafe extern "C" fn cole_ole_resolve_ordinal(ordinal: u16) -> usize {
         15 => b"SafeArrayCreate",
         16 => b"SafeArrayDestroy",
         17 => b"SafeArrayGetDim",
-        18 => b"SafeArrayGetElement",
-        19 => b"SafeArrayGetElemsize",
-        20 => b"SafeArrayGetUBound",
-        21 => b"SafeArrayGetLBound",
-        22 => b"SafeArrayLock",
+        18 => b"SafeArrayGetElemsize",
+        19 => b"SafeArrayGetUBound",
+        20 => b"SafeArrayGetLBound",
+        21 => b"SafeArrayLock",
+        22 => b"SafeArrayUnlock",
         23 => b"SafeArrayAccessData",
         24 => b"SafeArrayUnaccessData",
-        25 => b"SafeArrayUnlock",
+        25 => b"SafeArrayGetElement",
         26 => b"SafeArrayPutElement",
-        37 => b"SafeArrayDestroyDescriptor",
-        38 => b"SafeArrayDestroyData",
-        40 => b"SafeArrayCopy",
+        27 => b"SafeArrayCopy",
+        36 => b"SafeArrayAllocDescriptor",
+        37 => b"SafeArrayAllocData",
+        38 => b"SafeArrayDestroyDescriptor",
+        39 => b"SafeArrayDestroyData",
+        41 => b"SafeArrayAllocDescriptorEx",
+        44 => b"SafeArraySetRecordInfo",
         77 => b"SafeArrayGetVartype",
         147 => b"VariantChangeTypeEx",
         148 => b"SafeArrayPtrOfIndex",
-        149 | 151 => b"SysStringByteLen",
+        149 => b"SysStringByteLen",
         150 => b"SysAllocStringByteLen",
+        162 => b"LoadRegTypeLib",
+        164 => b"QueryPathOfRegTypeLib",
+        183 => b"LoadTypeLibEx",
+        200 => b"GetErrorInfo",
+        201 => b"SetErrorInfo",
+        202 => b"CreateErrorInfo",
+        228 => b"VarCyFromDec",
+        323 => b"GetRecordInfoFromTypeInfo",
         411 => b"SafeArrayCreateVector",
         _ => return 0,
     };
@@ -395,5 +424,334 @@ pub unsafe fn GetHGlobalFromStream(pstm: *mut core::ffi::c_void, phglobal: *mut 
     let s = &*(pstm as *const ColeHGlobalStream);
     *phglobal = s.hglobal as *mut core::ffi::c_void;
     0
+}
+}
+
+// ============================================================================
+// OLE32 / OLEAUT32 adicionales (CoreCLR / Unity / RimWorld)
+// ============================================================================
+
+static NEXT_SPY_COOKIE: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoGetClassObject(
+    _rclsid: *const core::ffi::c_void,
+    _dw_cls_context: u32,
+    _pv_reserved: *mut core::ffi::c_void,
+    _riid: *const core::ffi::c_void,
+    ppv: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if !ppv.is_null() {
+        *ppv = core::ptr::null_mut();
+    }
+    0x8004_0154u32 as i32 // REGDB_E_CLASSNOTREG
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoGetMarshalSizeMax(
+    pul_size: *mut u32,
+    _riid: *const core::ffi::c_void,
+    _punk: *mut core::ffi::c_void,
+    _dw_dest_context: u32,
+    _pv_dest_context: *mut core::ffi::c_void,
+    _mshlflags: u32,
+) -> i32 {
+    if !pul_size.is_null() {
+        *pul_size = core::mem::size_of::<usize>() as u32;
+    }
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoMarshalInterface(
+    pstm: *mut core::ffi::c_void,
+    _riid: *const core::ffi::c_void,
+    punk: *mut core::ffi::c_void,
+    _dw_dest_context: u32,
+    _pv_dest_context: *mut core::ffi::c_void,
+    _mshlflags: u32,
+) -> i32 {
+    if pstm.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    let vtbl = *(pstm as *const *const ColeIStreamVtbl);
+    if vtbl.is_null() {
+        return 0x8007_0057u32 as i32;
+    }
+    let val = punk as usize;
+    let mut written: u32 = 0;
+    ((*vtbl).write)(
+        pstm,
+        &val as *const usize as *const core::ffi::c_void,
+        core::mem::size_of::<usize>() as u32,
+        &mut written,
+    )
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoUnmarshalInterface(
+    pstm: *mut core::ffi::c_void,
+    _riid: *const core::ffi::c_void,
+    ppv: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if ppv.is_null() || pstm.is_null() {
+        return 0x8007_0057u32 as i32;
+    }
+    *ppv = core::ptr::null_mut();
+    let vtbl = *(pstm as *const *const ColeIStreamVtbl);
+    if vtbl.is_null() {
+        return 0x8007_0057u32 as i32;
+    }
+    let mut val: usize = 0;
+    let mut read_n: u32 = 0;
+    let hr = ((*vtbl).read)(
+        pstm,
+        &mut val as *mut usize as *mut core::ffi::c_void,
+        core::mem::size_of::<usize>() as u32,
+        &mut read_n,
+    );
+    if hr >= 0 && read_n as usize == core::mem::size_of::<usize>() {
+        *ppv = val as *mut core::ffi::c_void;
+        0
+    } else {
+        0x8000_4005u32 as i32 // E_FAIL
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoReleaseMarshalData(_pstm: *mut core::ffi::c_void) -> i32 {
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoRegisterInitializeSpy(
+    _spy: *mut core::ffi::c_void,
+    cookie: *mut u32,
+) -> i32 {
+    if !cookie.is_null() {
+        *cookie = NEXT_SPY_COOKIE.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    }
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoRevokeInitializeSpy(_cookie: u32) -> i32 {
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CoWaitForMultipleHandles(
+    flags: u32,
+    timeout_ms: u32,
+    count: u32,
+    handles: *const *mut core::ffi::c_void,
+    index_out: *mut u32,
+) -> i32 {
+    if !index_out.is_null() {
+        *index_out = 0;
+    }
+    if count == 0 || handles.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    static WFMO_FN: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+    let mut f = WFMO_FN.load(core::sync::atomic::Ordering::Acquire);
+    if f == 0 {
+        let s = (cole_sys::vtable::host_vtable().dlsym)(
+            core::ptr::null_mut(),
+            b"WaitForMultipleObjectsEx\0".as_ptr(),
+        );
+        if !s.is_null() {
+            f = s as usize;
+            WFMO_FN.store(f, core::sync::atomic::Ordering::Release);
+        }
+    }
+    if f == 0 {
+        return 0x8001_0115u32 as i32; // RPC_S_CALLPENDING
+    }
+    type WfmoFn = cole_sys::cole_winapi_ty!(unsafe fn(u32, *const *mut core::ffi::c_void, i32, u32, i32) -> u32);
+    let wfmo: WfmoFn = core::mem::transmute(f);
+    let wait_all = if (flags & 1) != 0 { 1 } else { 0 }; // COWAIT_WAITALL = 1
+    let alertable = if (flags & 2) != 0 { 1 } else { 0 }; // COWAIT_ALERTABLE = 2
+    let r = wfmo(count, handles, wait_all, timeout_ms, alertable);
+    if r < count {
+        if !index_out.is_null() {
+            *index_out = r;
+        }
+        0 // S_OK
+    } else if r == 0x102 {
+        0x8001_0115u32 as i32 // RPC_S_CALLPENDING (timeout)
+    } else {
+        0x8000_4005u32 as i32 // E_FAIL
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SafeArrayAllocDescriptorEx(
+    vt: u16,
+    dims: u32,
+    ppsa_out: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if ppsa_out.is_null() {
+        return 0x8007_0057u32 as i32;
+    }
+    // SAFEARRAY header + dims*8 + 4-byte vartype prefix right before struct
+    let extra = dims.saturating_sub(1) as usize * 8;
+    let total = 16 + 32 + extra;
+    let raw = (cole_sys::vtable::host_vtable().calloc)(1, total) as *mut u8;
+    if raw.is_null() {
+        *ppsa_out = core::ptr::null_mut();
+        return 0x8007_000Eu32 as i32; // E_OUTOFMEMORY
+    }
+    *(raw.add(12) as *mut u32) = vt as u32;
+    let psa = raw.add(16);
+    *(psa as *mut u16) = dims as u16;
+    *(psa.add(2) as *mut u16) = 0x0080; // FADF_HAVEVARTYPE
+    *ppsa_out = psa as *mut core::ffi::c_void;
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SafeArraySetRecordInfo(
+    _psa: *mut core::ffi::c_void,
+    _rec_info: *mut core::ffi::c_void,
+) -> i32 {
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn LoadRegTypeLib(
+    _rguid: *const core::ffi::c_void,
+    _w_ver_major: u16,
+    _w_ver_minor: u16,
+    _lcid: u32,
+    pptlib: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if !pptlib.is_null() {
+        *pptlib = core::ptr::null_mut();
+    }
+    0x8002_801Du32 as i32 // TYPE_E_LIBNOTREGISTERED
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryPathOfRegTypeLib(
+    _guid: *const core::ffi::c_void,
+    _w_maj: u16,
+    _w_min: u16,
+    _lcid: u32,
+    pbstr: *mut *mut u16,
+) -> i32 {
+    if !pbstr.is_null() {
+        *pbstr = core::ptr::null_mut();
+    }
+    0x8002_801Du32 as i32 // TYPE_E_LIBNOTREGISTERED
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn LoadTypeLibEx(
+    _sz_file: *const u16,
+    _regkind: u32,
+    pptlib: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if !pptlib.is_null() {
+        *pptlib = core::ptr::null_mut();
+    }
+    0x8002_9C4Au32 as i32 // TYPE_E_CANTLOADLIBRARY
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn VarCyFromDec(pdec: *const u8, pcy: *mut i64) -> i32 {
+    if pdec.is_null() || pcy.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    // DECIMAL layout: [0..2]=wReserved, [2]=scale, [3]=sign (0x80=neg), [4..8]=Hi32, [8..16]=Lo64
+    let scale = *pdec.add(2);
+    let sign = *pdec.add(3);
+    let hi32 = core::ptr::read_unaligned(pdec.add(4) as *const u32) as u128;
+    let lo64 = core::ptr::read_unaligned(pdec.add(8) as *const u64) as u128;
+    let mut v: u128 = (hi32 << 64) | lo64;
+    if scale <= 4 {
+        let mut mul: u128 = 1;
+        for _ in 0..(4 - scale) {
+            mul *= 10;
+        }
+        v = v.saturating_mul(mul);
+    } else {
+        let mut div: u128 = 1;
+        for _ in 0..(scale - 4).min(28) {
+            div *= 10;
+        }
+        v /= div;
+    }
+    if v > i64::MAX as u128 {
+        return 0x8002_000Au32 as i32; // DISP_E_OVERFLOW
+    }
+    let signed = if (sign & 0x80) != 0 { -(v as i64) } else { v as i64 };
+    *pcy = signed;
+    0 // S_OK
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetRecordInfoFromTypeInfo(
+    _p_type_info: *mut core::ffi::c_void,
+    pp_rec_info: *mut *mut core::ffi::c_void,
+) -> i32 {
+    if !pp_rec_info.is_null() {
+        *pp_rec_info = core::ptr::null_mut();
+    }
+    0x8000_4001u32 as i32 // E_NOTIMPL
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SafeArrayAllocDescriptor(
+    dims: u32,
+    ppsa_out: *mut *mut core::ffi::c_void,
+) -> i32 {
+    SafeArrayAllocDescriptorEx(0, dims, ppsa_out)
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SafeArrayAllocData(psa: *mut core::ffi::c_void) -> i32 {
+    if psa.is_null() {
+        return 0x8007_0057u32 as i32; // E_INVALIDARG
+    }
+    // SAFEARRAY layout:
+    // x64: cDims(0:u16), fFeatures(2:u16), cbElements(4:u32), cLocks(8:u32), pad(12:u32), pvData(16:*mut), rgsabound(24:[cElements:u32, lLbound:i32])
+    // x86: cDims(0:u16), fFeatures(2:u16), cbElements(4:u32), cLocks(8:u32), pvData(12:*mut), rgsabound(16:[cElements:u32, lLbound:i32])
+    let p = psa as *mut u8;
+    let dims = *(p as *const u16) as usize;
+    let cb_elem = (*(p.add(4) as *const u32) as usize).max(1);
+    #[cfg(target_pointer_width = "64")]
+    const PV_OFF: usize = 16;
+    #[cfg(target_pointer_width = "32")]
+    const PV_OFF: usize = 12;
+    let bounds_off = PV_OFF + core::mem::size_of::<usize>();
+    let mut total_elems: usize = if dims == 0 { 0 } else { 1 };
+    for d in 0..dims {
+        let ce = *(p.add(bounds_off + d * 8) as *const u32) as usize;
+        total_elems = total_elems.saturating_mul(ce);
+    }
+    let bytes = total_elems.saturating_mul(cb_elem).max(1);
+    let data = (cole_sys::vtable::host_vtable().calloc)(1, bytes);
+    if data.is_null() {
+        return 0x8007_000Eu32 as i32; // E_OUTOFMEMORY
+    }
+    *(p.add(PV_OFF) as *mut *mut core::ffi::c_void) = data;
+    0 // S_OK
 }
 }

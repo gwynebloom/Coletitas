@@ -1,7 +1,7 @@
 //! Protocolos: wl_compositor, xdg_wm_base, wl_shm, wl_seat (básico).
 //! USER32 + GDI mínimo — Fase A: ventana Wayland + cola de mensajes.
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 
 use core::cell::UnsafeCell;
@@ -10781,7 +10781,56 @@ pub unsafe fn DragQueryFileW(
 
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
+pub unsafe fn DragQueryFileA(
+    _hdrop: *mut c_void,
+    _ifile: u32,
+    _lpsz_file: *mut u8,
+    _cch: u32,
+) -> u32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn DragQueryPoint(_hdrop: *mut c_void, ppt: *mut Point) -> i32 {
+    if !ppt.is_null() {
+        (*ppt).x = CURSOR_X.load(Ordering::Acquire);
+        (*ppt).y = CURSOR_Y.load(Ordering::Acquire);
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
 pub unsafe fn DragFinish(_hdrop: *mut c_void) {}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn ChangeWindowMessageFilterEx(
+    _hwnd: *mut c_void,
+    _message: u32,
+    action: u32,
+    p_change_filter_struct: *mut u32,
+) -> i32 {
+    if !p_change_filter_struct.is_null() {
+        let cb_size = *p_change_filter_struct;
+        if cb_size >= 8 {
+            // MSGFLTINFO_NONE (0), o MSGFLTINFO_ALREADYALLOWED_FORWND (1) si MSGFLT_ALLOW (1)
+            *p_change_filter_struct.add(1) = if action == 1 { 1 } else { 0 };
+        }
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn ChangeWindowMessageFilter(_message: u32, _dw_flag: u32) -> i32 {
+    1
+}
 }
 
 // =============================================================================
@@ -11122,6 +11171,117 @@ pub unsafe fn SetupDiGetDeviceRegistryPropertyA(
         property_buffer_size,
         required_size,
     )
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDeviceInstanceIdA(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    device_instance_id: *mut u8,
+    device_instance_id_size: u32,
+    required_size: *mut u32,
+) -> i32 {
+    const ID: &[u8] = b"ROOT\\COLETITAS\\0000\0";
+    if !required_size.is_null() {
+        *required_size = ID.len() as u32;
+    }
+    if device_instance_id.is_null() || (device_instance_id_size as usize) < ID.len() {
+        set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    core::ptr::copy_nonoverlapping(ID.as_ptr(), device_instance_id, ID.len());
+    set_last_error(0);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDeviceInstanceIdW(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    device_instance_id: *mut u16,
+    device_instance_id_size: u32,
+    required_size: *mut u32,
+) -> i32 {
+    const ID: &[u8] = b"ROOT\\COLETITAS\\0000\0";
+    if !required_size.is_null() {
+        *required_size = ID.len() as u32;
+    }
+    if device_instance_id.is_null() || (device_instance_id_size as usize) < ID.len() {
+        set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    for (i, &b) in ID.iter().enumerate() {
+        *device_instance_id.add(i) = b as u16;
+    }
+    set_last_error(0);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDevicePropertyW(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    _property_key: *const c_void,
+    _property_type: *mut u32,
+    _property_buffer: *mut u8,
+    _property_buffer_size: u32,
+    required_size: *mut u32,
+    _flags: u32,
+) -> i32 {
+    if !required_size.is_null() {
+        *required_size = 0;
+    }
+    set_last_error(1168); // ERROR_NOT_FOUND
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiCreateDeviceInfoList(
+    _class_guid: *const c_void,
+    _hwnd_parent: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetClassDevsExA(
+    _class_guid: *const c_void,
+    _enumerator: *const u8,
+    _hwnd_parent: *mut c_void,
+    _flags: u32,
+    _device_info_set: *mut c_void,
+    _machine_name: *const u8,
+    _reserved: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetClassDevsExW(
+    _class_guid: *const c_void,
+    _enumerator: *const u16,
+    _hwnd_parent: *mut c_void,
+    _flags: u32,
+    _device_info_set: *mut c_void,
+    _machine_name: *const u16,
+    _reserved: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
 }
 }
 
@@ -12951,17 +13111,55 @@ pub unsafe extern "C" fn cole_ui_resolve_symbol(name_ptr: *const u8, name_len: u
         b"SetMenuInfo" => fn_addr(SetMenuInfo as *const ()),
         b"SetMenuItemInfoW" => fn_addr(SetMenuItemInfoW as *const ()),
         b"TrackPopupMenuEx" => fn_addr(TrackPopupMenuEx as *const ()),
+        b"TrackPopupMenu" => fn_addr(TrackPopupMenu as *const ()),
+        b"AppendMenuA" => fn_addr(AppendMenuA as *const ()),
+        b"AppendMenuW" => fn_addr(AppendMenuW as *const ()),
+        b"InsertMenuA" => fn_addr(InsertMenuA as *const ()),
+        b"InsertMenuW" => fn_addr(InsertMenuW as *const ()),
+        b"CheckMenuItem" => fn_addr(CheckMenuItem as *const ()),
+        b"GetSubMenu" => fn_addr(GetSubMenu as *const ()),
+        b"GetMenuState" => fn_addr(GetMenuState as *const ()),
+        b"ModifyMenuA" => fn_addr(ModifyMenuA as *const ()),
+        b"ModifyMenuW" => fn_addr(ModifyMenuW as *const ()),
+        b"SetMenuDefaultItem" => fn_addr(SetMenuDefaultItem as *const ()),
+        b"SetRectEmpty" => fn_addr(SetRectEmpty as *const ()),
+        b"FrameRect" => fn_addr(FrameRect as *const ()),
+        b"InvertRect" => fn_addr(InvertRect as *const ()),
+        b"DrawFocusRect" => fn_addr(DrawFocusRect as *const ()),
+        b"GetMenuItemInfoA" => fn_addr(GetMenuItemInfoA as *const ()),
+        b"SetMenuItemInfoA" => fn_addr(SetMenuItemInfoA as *const ()),
+        b"CreateCursor" => fn_addr(CreateCursor as *const ()),
+        b"GetCursorInfo" => fn_addr(GetCursorInfo as *const ()),
+        b"GetKeyboardLayoutNameA" => fn_addr(GetKeyboardLayoutNameA as *const ()),
+        b"RegisterDeviceNotificationA" => fn_addr(RegisterDeviceNotificationA as *const ()),
+        b"SetProcessDpiAwarenessContext" => fn_addr(SetProcessDpiAwarenessContext as *const ()),
+        b"GetSystemMetricsForDpi" => fn_addr(GetSystemMetricsForDpi as *const ()),
         b"FillRect" => fn_addr(FillRect as *const ()),
         b"GetKeyboardLayoutList" => fn_addr(GetKeyboardLayoutList as *const ()),
         b"IsProcessDPIAware" => fn_addr(IsProcessDPIAware as *const ()),
         b"RegisterClipboardFormatA" => fn_addr(RegisterClipboardFormatA as *const ()),
+        b"RegisterClipboardFormatW" => fn_addr(RegisterClipboardFormatW as *const ()),
+        b"GetClipboardFormatNameA" => fn_addr(GetClipboardFormatNameA as *const ()),
+        b"GetClipboardFormatNameW" => fn_addr(GetClipboardFormatNameW as *const ()),
+        b"EnumClipboardFormats" => fn_addr(EnumClipboardFormats as *const ()),
+        b"CountClipboardFormats" => fn_addr(CountClipboardFormats as *const ()),
+        b"GetClipboardOwner" => fn_addr(GetClipboardOwner as *const ()),
+        b"GetOpenClipboardWindow" => fn_addr(GetOpenClipboardWindow as *const ()),
+        b"AddClipboardFormatListener" => fn_addr(AddClipboardFormatListener as *const ()),
+        b"RemoveClipboardFormatListener" => fn_addr(RemoveClipboardFormatListener as *const ()),
+        b"SetClipboardViewer" => fn_addr(SetClipboardViewer as *const ()),
+        b"ChangeClipboardChain" => fn_addr(ChangeClipboardChain as *const ()),
         b"SendInput" => fn_addr(SendInput as *const ()),
         b"SetWindowDisplayAffinity" => fn_addr(SetWindowDisplayAffinity as *const ()),
         b"WindowFromPoint" => fn_addr(WindowFromPoint as *const ()),
         b"CommandLineToArgvW" => fn_addr(CommandLineToArgvW as *const ()),
         b"DragAcceptFiles" => fn_addr(DragAcceptFiles as *const ()),
+        b"DragQueryFileA" => fn_addr(DragQueryFileA as *const ()),
         b"DragQueryFileW" => fn_addr(DragQueryFileW as *const ()),
+        b"DragQueryPoint" => fn_addr(DragQueryPoint as *const ()),
         b"DragFinish" => fn_addr(DragFinish as *const ()),
+        b"ChangeWindowMessageFilterEx" => fn_addr(ChangeWindowMessageFilterEx as *const ()),
+        b"ChangeWindowMessageFilter" => fn_addr(ChangeWindowMessageFilter as *const ()),
 
         // --- IMM32.dll ---
         b"ImmGetContext" => fn_addr(ImmGetContext as *const ()),
@@ -12992,6 +13190,12 @@ pub unsafe extern "C" fn cole_ui_resolve_symbol(name_ptr: *const u8, name_len: u
         b"SetupDiDestroyDeviceInfoList" => fn_addr(SetupDiDestroyDeviceInfoList as *const ()),
         b"SetupDiGetDeviceRegistryPropertyW" => fn_addr(SetupDiGetDeviceRegistryPropertyW as *const ()),
         b"SetupDiGetDeviceRegistryPropertyA" => fn_addr(SetupDiGetDeviceRegistryPropertyA as *const ()),
+        b"SetupDiGetDeviceInstanceIdA" => fn_addr(SetupDiGetDeviceInstanceIdA as *const ()),
+        b"SetupDiGetDeviceInstanceIdW" => fn_addr(SetupDiGetDeviceInstanceIdW as *const ()),
+        b"SetupDiGetDevicePropertyW" => fn_addr(SetupDiGetDevicePropertyW as *const ()),
+        b"SetupDiCreateDeviceInfoList" => fn_addr(SetupDiCreateDeviceInfoList as *const ()),
+        b"SetupDiGetClassDevsExA" => fn_addr(SetupDiGetClassDevsExA as *const ()),
+        b"SetupDiGetClassDevsExW" => fn_addr(SetupDiGetClassDevsExW as *const ()),
 
         // --- HID.DLL ---
         b"HidD_GetHidGuid" => fn_addr(HidD_GetHidGuid as *const ()),
@@ -17900,6 +18104,216 @@ pub unsafe fn TrackPopupMenuEx(_hmenu: *mut c_void, _flags: u32, _x: i32, _y: i3
 
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
+pub unsafe fn TrackPopupMenu(
+    _hmenu: *mut c_void,
+    _uflags: u32,
+    _x: i32,
+    _y: i32,
+    _nreserved: i32,
+    _hwnd: *mut c_void,
+    _prcrect: *const c_void,
+) -> i32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn AppendMenuA(_hmenu: *mut c_void, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u8) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn AppendMenuW(_hmenu: *mut c_void, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u16) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn InsertMenuA(_hmenu: *mut c_void, _uposition: u32, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u8) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn InsertMenuW(_hmenu: *mut c_void, _uposition: u32, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u16) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn CheckMenuItem(_hmenu: *mut c_void, _uid_check_item: u32, _ucheck: u32) -> u32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetSubMenu(_hmenu: *mut c_void, _npos: i32) -> *mut c_void {
+    ptr::null_mut()
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetMenuState(_hmenu: *mut c_void, _uid: u32, _uflags: u32) -> u32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn ModifyMenuA(_hmenu: *mut c_void, _uposition: u32, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u8) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn ModifyMenuW(_hmenu: *mut c_void, _uposition: u32, _uflags: u32, _uid_new_item: usize, _lp_new_item: *const u16) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetMenuDefaultItem(_hmenu: *mut c_void, _uitem: u32, _fbypos: u32) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetRectEmpty(lprc: *mut [i32; 4]) -> i32 {
+    if lprc.is_null() {
+        return 0;
+    }
+    *lprc = [0, 0, 0, 0];
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn FrameRect(_hdc: *mut c_void, _lprc: *const [i32; 4], _hbr: *mut c_void) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn InvertRect(_hdc: *mut c_void, _lprc: *const [i32; 4]) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn DrawFocusRect(_hdc: *mut c_void, _lprc: *const [i32; 4]) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetMenuItemInfoA(_hmenu: *mut c_void, _item: u32, _by_pos: i32, _lpmii: *mut c_void) -> i32 {
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetMenuItemInfoA(_hmenu: *mut c_void, _item: u32, _by_pos: i32, _lpmii: *const c_void) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn CreateCursor(
+    _hinst: *mut c_void,
+    _x_hot: i32,
+    _y_hot: i32,
+    _width: i32,
+    _height: i32,
+    _and_plane: *const c_void,
+    _xor_plane: *const c_void,
+) -> *mut c_void {
+    0x0001_0001usize as *mut c_void
+}
+}
+
+#[repr(C)]
+struct WinCursorInfo {
+    cb_size: u32,
+    flags: u32,
+    h_cursor: *mut c_void,
+    pt_x: i32,
+    pt_y: i32,
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetCursorInfo(pci: *mut c_void) -> i32 {
+    if pci.is_null() {
+        set_last_error(87);
+        return 0;
+    }
+    let ci = pci as *mut WinCursorInfo;
+    (*ci).flags = 1; // CURSOR_SHOWING
+    (*ci).h_cursor = 0x0001_0001usize as *mut c_void;
+    let mut pt = Point { x: 0, y: 0 };
+    let _ = GetCursorPos(&mut pt);
+    (*ci).pt_x = pt.x;
+    (*ci).pt_y = pt.y;
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetKeyboardLayoutNameA(pwsz_klid: *mut u8) -> i32 {
+    if pwsz_klid.is_null() {
+        return 0;
+    }
+    const KLID: &[u8] = b"00000409\0";
+    core::ptr::copy_nonoverlapping(KLID.as_ptr(), pwsz_klid, KLID.len());
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn RegisterDeviceNotificationA(
+    _h_recipient: *mut c_void,
+    _notification_filter: *mut c_void,
+    _flags: u32,
+) -> *mut c_void {
+    0x4445_564Eusize as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetProcessDpiAwarenessContext(_value: isize) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetSystemMetricsForDpi(n_index: i32, _dpi: u32) -> i32 {
+    GetSystemMetrics(n_index)
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
 pub unsafe fn FillRect(_hdc: *mut c_void, _lprc: *const c_void, _hbr: *mut c_void) -> i32 { 1 }
 }
 
@@ -17918,9 +18332,198 @@ cole_sys::cole_winapi! {
 pub unsafe fn IsProcessDPIAware() -> i32 { 1 }
 }
 
+const CLIP_REG_MAX: usize = 64;
+const CLIP_REG_NAME_MAX: usize = 128;
+static CLIP_REG_NAMES: SyncCell<[[u8; CLIP_REG_NAME_MAX]; CLIP_REG_MAX]> =
+    SyncCell::new([[0u8; CLIP_REG_NAME_MAX]; CLIP_REG_MAX]);
+static CLIP_REG_COUNT: AtomicU32 = AtomicU32::new(0);
+static CLIP_OWNER_HWND: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+unsafe fn clip_register_name_bytes(name: &[u8]) -> u32 {
+    if name.is_empty() {
+        return 0;
+    }
+    let len = name.len().min(CLIP_REG_NAME_MAX - 1);
+    let cnt = (CLIP_REG_COUNT.load(Ordering::Acquire) as usize).min(CLIP_REG_MAX);
+    let table = &mut *CLIP_REG_NAMES.get();
+    for i in 0..cnt {
+        let mut eq = true;
+        for j in 0..len {
+            if table[i][j].to_ascii_lowercase() != name[j].to_ascii_lowercase() {
+                eq = false;
+                break;
+            }
+        }
+        if eq && table[i][len] == 0 {
+            return 0xC000u32 + i as u32;
+        }
+    }
+    if cnt >= CLIP_REG_MAX {
+        return 0;
+    }
+    let idx = CLIP_REG_COUNT.fetch_add(1, Ordering::AcqRel) as usize;
+    if idx >= CLIP_REG_MAX {
+        return 0;
+    }
+    table[idx][..len].copy_from_slice(&name[..len]);
+    table[idx][len] = 0;
+    0xC000u32 + idx as u32
+}
+
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
-pub unsafe fn RegisterClipboardFormatA(_name: *const u8) -> u32 { 0xC001 }
+pub unsafe fn RegisterClipboardFormatA(name: *const u8) -> u32 {
+    if name.is_null() {
+        set_last_error(87);
+        return 0;
+    }
+    let mut len = 0usize;
+    while len < CLIP_REG_NAME_MAX - 1 && *name.add(len) != 0 {
+        len += 1;
+    }
+    clip_register_name_bytes(core::slice::from_raw_parts(name, len))
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn RegisterClipboardFormatW(name: *const u16) -> u32 {
+    if name.is_null() {
+        set_last_error(87);
+        return 0;
+    }
+    let mut buf = [0u8; CLIP_REG_NAME_MAX];
+    let mut len = 0usize;
+    while len < CLIP_REG_NAME_MAX - 1 {
+        let w = *name.add(len);
+        if w == 0 {
+            break;
+        }
+        buf[len] = if w < 128 { w as u8 } else { b'?' };
+        len += 1;
+    }
+    clip_register_name_bytes(&buf[..len])
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetClipboardFormatNameA(format: u32, lpsz_format_name: *mut u8, cch_max_count: i32) -> i32 {
+    if lpsz_format_name.is_null() || cch_max_count <= 0 || format < 0xC000 {
+        set_last_error(87);
+        return 0;
+    }
+    let idx = (format - 0xC000) as usize;
+    let cnt = (CLIP_REG_COUNT.load(Ordering::Acquire) as usize).min(CLIP_REG_MAX);
+    if idx >= cnt {
+        set_last_error(87);
+        return 0;
+    }
+    let table = &*CLIP_REG_NAMES.get();
+    let max_copy = (cch_max_count as usize - 1).min(CLIP_REG_NAME_MAX - 1);
+    let mut n = 0usize;
+    while n < max_copy && table[idx][n] != 0 {
+        *lpsz_format_name.add(n) = table[idx][n];
+        n += 1;
+    }
+    *lpsz_format_name.add(n) = 0;
+    n as i32
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetClipboardFormatNameW(format: u32, lpsz_format_name: *mut u16, cch_max_count: i32) -> i32 {
+    if lpsz_format_name.is_null() || cch_max_count <= 0 || format < 0xC000 {
+        set_last_error(87);
+        return 0;
+    }
+    let idx = (format - 0xC000) as usize;
+    let cnt = (CLIP_REG_COUNT.load(Ordering::Acquire) as usize).min(CLIP_REG_MAX);
+    if idx >= cnt {
+        set_last_error(87);
+        return 0;
+    }
+    let table = &*CLIP_REG_NAMES.get();
+    let max_copy = (cch_max_count as usize - 1).min(CLIP_REG_NAME_MAX - 1);
+    let mut n = 0usize;
+    while n < max_copy && table[idx][n] != 0 {
+        *lpsz_format_name.add(n) = table[idx][n] as u16;
+        n += 1;
+    }
+    *lpsz_format_name.add(n) = 0;
+    n as i32
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn EnumClipboardFormats(format: u32) -> u32 {
+    let cur = CLIP_FMT.load(Ordering::Acquire);
+    let len = CLIP_LEN.load(Ordering::Acquire);
+    if format == 0 && cur != 0 && len > 0 {
+        return cur;
+    }
+    set_last_error(0);
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn CountClipboardFormats() -> i32 {
+    if CLIP_FMT.load(Ordering::Acquire) != 0 && CLIP_LEN.load(Ordering::Acquire) > 0 {
+        1
+    } else {
+        0
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetClipboardOwner() -> *mut c_void {
+    CLIP_OWNER_HWND.load(Ordering::Acquire) as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn GetOpenClipboardWindow() -> *mut c_void {
+    if CLIP_OPEN.load(Ordering::Acquire) != 0 {
+        CLIP_OWNER_HWND.load(Ordering::Acquire) as *mut c_void
+    } else {
+        ptr::null_mut()
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn AddClipboardFormatListener(_hwnd: *mut c_void) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn RemoveClipboardFormatListener(_hwnd: *mut c_void) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetClipboardViewer(_hwnd_new_viewer: *mut c_void) -> *mut c_void {
+    ptr::null_mut()
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn ChangeClipboardChain(_hwnd_remove: *mut c_void, _hwnd_next: *mut c_void) -> i32 {
+    1
+}
 }
 
 cole_sys::cole_winapi! {

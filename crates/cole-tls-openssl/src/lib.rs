@@ -2,7 +2,7 @@
 //! Carga `libssl.so.3` / `libcrypto.so.3` bajo demanda vía `ColeHostVtable::dlopen` y provee
 //! `libcole-tls-openssl.so` — Backend modular TLS/X509/EVP (`no_std`, `NEEDED: ninguno`).
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 use core::ffi::c_void;
 use cole_sys::posix::{dlopen, dlsym};

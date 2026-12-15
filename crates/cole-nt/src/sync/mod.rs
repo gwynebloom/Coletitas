@@ -160,6 +160,7 @@ struct SyncObj {
     reap: AtomicI32,
     /// true si es un objeto creado por DuplicateHandle(GetCurrentThread()), sin thread_entry propio
     pseudo: bool,
+    timer_gen: AtomicUsize,
     saved_ctx: ThreadCtx,
 }
 
@@ -206,6 +207,7 @@ fn ensure_table() {
                     apc_data: AtomicUsize::new(0),
                     reap: AtomicI32::new(0),
                     pseudo: false,
+                    timer_gen: AtomicUsize::new(0),
                     saved_ctx: ThreadCtx {
                         rax: 0, rcx: 0, rdx: 0, rbx: 0,
                         rsp: 0, rbp: 0, rsi: 0, rdi: 0,
@@ -594,8 +596,10 @@ pub unsafe fn SetEvent(h: ColeHandle) -> i32 {
     (*obj_at(i)).state.store(1, Ordering::Release);
     if (*obj_at(i)).manual_reset {
         pthread_cond_broadcast(&mut (*obj_at(i)).cond);
+    local_wake_notify();
     } else {
         pthread_cond_signal(&mut (*obj_at(i)).cond);
+    local_wake_notify();
     }
     pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
     1
@@ -833,6 +837,7 @@ pub unsafe fn ReleaseMutex(h: ColeHandle) -> i32 {
     if next == 0 {
         (*o).tid = 0;
         pthread_cond_signal(&mut (*o).cond);
+    local_wake_notify();
     }
     pthread_mutex_unlock(&mut (*o).mutex);
     1
@@ -925,6 +930,7 @@ pub unsafe fn ReleaseSemaphore(
         *prev = old;
     }
     pthread_cond_broadcast(&mut (*obj_at(i)).cond);
+    local_wake_notify();
     pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
     1
 }
@@ -1018,25 +1024,28 @@ unsafe fn wait_one(i: usize, ms: u32) -> u32 {
             }
         }
         KIND_THREAD => {
-            // join-like poll
-            let start = {
-                let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
-                clock_gettime(1, &mut ts);
-                ts.tv_sec * 1000 + ts.tv_nsec / 1_000_000
-            };
+            if (*obj_at(i)).state.load(Ordering::Acquire) != 0 {
+                return WAIT_OBJECT_0;
+            }
+            if ms == 0 {
+                return WAIT_TIMEOUT;
+            }
+            pthread_mutex_lock(&mut (*obj_at(i)).mutex);
             loop {
                 if (*obj_at(i)).state.load(Ordering::Acquire) != 0 {
+                    pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
                     return WAIT_OBJECT_0;
                 }
-                if ms != INFINITE {
-                    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
-                    clock_gettime(1, &mut ts);
-                    let now = ts.tv_sec * 1000 + ts.tv_nsec / 1_000_000;
-                    if now - start >= ms as i64 {
-                        return WAIT_TIMEOUT;
+                if ms == INFINITE {
+                    pthread_cond_wait(&mut (*obj_at(i)).cond, &mut (*obj_at(i)).mutex);
+                } else {
+                    let abst = abs_timeout_ms(ms);
+                    if pthread_cond_timedwait(&mut (*obj_at(i)).cond, &mut (*obj_at(i)).mutex, &abst) != 0 {
+                        let done = (*obj_at(i)).state.load(Ordering::Acquire) != 0;
+                        pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
+                        return if done { WAIT_OBJECT_0 } else { WAIT_TIMEOUT };
                     }
                 }
-                sched_yield();
             }
         }
         KIND_TIMER => {
@@ -1047,13 +1056,28 @@ unsafe fn wait_one(i: usize, ms: u32) -> u32 {
     }
 }
 
+static LOCAL_WAKE_SEQ: AtomicI32 = AtomicI32::new(0);
+static LOCAL_WAITERS: AtomicI32 = AtomicI32::new(0);
+
+#[inline(always)]
+unsafe fn local_wake_notify() {
+    LOCAL_WAKE_SEQ.fetch_add(1, Ordering::SeqCst);
+    if LOCAL_WAITERS.load(Ordering::SeqCst) > 0 {
+        unsafe {
+            let _ = cole_sys::futex::futex_wake(&LOCAL_WAKE_SEQ, i32::MAX);
+        }
+    }
+}
+
 unsafe fn wait_one_event_like(i: usize, ms: u32) -> u32 {
     // same as event auto
     let t = objs();
     pthread_mutex_lock(&mut (*obj_at(i)).mutex);
     loop {
         if (*obj_at(i)).state.load(Ordering::Acquire) != 0 {
-            (*obj_at(i)).state.store(0, Ordering::Release);
+            if !(*obj_at(i)).manual_reset {
+                (*obj_at(i)).state.store(0, Ordering::Release);
+            }
             pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
             return WAIT_OBJECT_0;
         }
@@ -1135,8 +1159,17 @@ pub unsafe fn WaitForMultipleObjectsEx(
         ts.tv_sec * 1000 + ts.tv_nsec / 1_000_000
     };
     let shm_tbl = crate::cole_ipc::shm();
+    let mut has_shm = false;
+    for n in 0..count as usize {
+        let h = *handles.add(n);
+        if crate::cole_ipc::shm_sync_index(h).is_some() {
+            has_shm = true;
+            break;
+        }
+    }
     loop {
-        let seq_before = if !shm_tbl.is_null() {
+        let local_seq_before = LOCAL_WAKE_SEQ.load(Ordering::Acquire);
+        let seq_before = if has_shm && !shm_tbl.is_null() {
             (*shm_tbl).any_wake_seq.load(Ordering::Acquire)
         } else {
             0
@@ -1184,7 +1217,7 @@ pub unsafe fn WaitForMultipleObjectsEx(
         if ms == 0 {
             return WAIT_TIMEOUT;
         }
-        let mut step_ms = 5u32;
+        let mut rem_ms: u32 = INFINITE;
         if ms != INFINITE {
             let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
             clock_gettime(1, &mut ts);
@@ -1192,12 +1225,25 @@ pub unsafe fn WaitForMultipleObjectsEx(
             if now - start >= ms as i64 {
                 return WAIT_TIMEOUT;
             }
-            step_ms = ((ms as i64 - (now - start)) as u32).min(5);
+            rem_ms = (ms as i64 - (now - start)) as u32;
         }
-        if !shm_tbl.is_null() {
+        if has_shm && !shm_tbl.is_null() {
+            let step_ms = if rem_ms == INFINITE { 2 } else { rem_ms.min(2) };
             let _ = crate::cole_ipc::futex_wait_shared(&(*shm_tbl).any_wake_seq, seq_before, step_ms);
         } else {
-            sched_yield();
+            LOCAL_WAITERS.fetch_add(1, Ordering::SeqCst);
+            if LOCAL_WAKE_SEQ.load(Ordering::SeqCst) == local_seq_before {
+                if rem_ms == INFINITE {
+                    let _ = cole_sys::futex::futex_wait(&LOCAL_WAKE_SEQ, local_seq_before, ptr::null());
+                } else {
+                    let ts = Timespec {
+                        tv_sec: (rem_ms / 1000) as i64,
+                        tv_nsec: ((rem_ms % 1000) as i64) * 1_000_000,
+                    };
+                    let _ = cole_sys::futex::futex_wait(&LOCAL_WAKE_SEQ, local_seq_before, &ts);
+                }
+            }
+            LOCAL_WAITERS.fetch_sub(1, Ordering::Release);
         }
     }
 }
@@ -1224,6 +1270,7 @@ pub unsafe fn SignalObjectAndWait(
             (*obj_at(i)).state.store(0, Ordering::Release);
             (*obj_at(i)).tid = 0;
             pthread_cond_signal(&mut (*obj_at(i)).cond);
+    local_wake_notify();
             pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
         }
     }
@@ -1504,6 +1551,7 @@ unsafe extern "C" fn thread_entry(arg: *mut c_void) -> *mut c_void {
     // wake waiters
     pthread_mutex_lock(&mut (*obj_at(idx)).mutex);
     pthread_cond_broadcast(&mut (*obj_at(idx)).cond);
+    local_wake_notify();
     pthread_mutex_unlock(&mut (*obj_at(idx)).mutex);
     free(arg);
     // Si CloseHandle ya se llamo mientras corria, liberar el slot ahora.
@@ -1589,6 +1637,7 @@ pub unsafe fn ExitThread(code: u32) -> ! {
             (*obj_at(i)).state.store(1, Ordering::Release);
             pthread_mutex_lock(&mut (*obj_at(i)).mutex);
             pthread_cond_broadcast(&mut (*obj_at(i)).cond);
+    local_wake_notify();
             pthread_mutex_unlock(&mut (*obj_at(i)).mutex);
             if !(*obj_at(i)).pseudo {
                 try_reap_thread(i);
@@ -1883,6 +1932,13 @@ pub unsafe fn GetThreadContext(h: ColeHandle, ctx: *mut c_void) -> i32 {
         (*c).r15 = saved.r15;
         (*c).rip = saved.rip;
         (*c).eflags = saved.eflags as u32;
+        (*c).mx_csr = 0x1F80;
+        (*c).flt_header[0] = 0x7F;
+        (*c).flt_header[1] = 0x02;
+        (*c).flt_header[0x18] = 0x80;
+        (*c).flt_header[0x19] = 0x1F;
+        (*c).flt_header[0x1C] = 0xFF;
+        (*c).flt_header[0x1D] = 0xFF;
     };
     let self_tid = gettid();
     if let Some(i) = idx(h) {
@@ -1940,12 +1996,54 @@ pub unsafe fn GetThreadTimes(
 }
 }
 
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn QueryThreadCycleTime(_h: ColeHandle, cycle_time: *mut u64) -> i32 {
+    cole_sys::log::cole_trace_api("QueryThreadCycleTime");
+    if cycle_time.is_null() {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+    // CLOCK_THREAD_CPUTIME_ID = 3 en Linux; fallback a CLOCK_MONOTONIC = 1
+    if clock_gettime(3, &mut ts) != 0 {
+        let _ = clock_gettime(1, &mut ts);
+    }
+    let ns = (ts.tv_sec as u64)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(ts.tv_nsec as u64);
+    *cycle_time = ns.saturating_mul(3);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn QueryProcessCycleTime(_h: ColeHandle, cycle_time: *mut u64) -> i32 {
+    cole_sys::log::cole_trace_api("QueryProcessCycleTime");
+    if cycle_time.is_null() {
+        set_last_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+    // CLOCK_PROCESS_CPUTIME_ID = 2 en Linux; fallback a CLOCK_MONOTONIC = 1
+    if clock_gettime(2, &mut ts) != 0 {
+        let _ = clock_gettime(1, &mut ts);
+    }
+    let ns = (ts.tv_sec as u64)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(ts.tv_nsec as u64);
+    *cycle_time = ns.saturating_mul(3);
+    1
+}
+}
+
 
 cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
 pub unsafe fn CreateWaitableTimerA(
     _sec: *mut c_void,
-    _manual: i32,
+    manual: i32,
     name: *const u8,
 ) -> ColeHandle {
     cole_sys::log::cole_trace_api("CreateWaitableTimerA");
@@ -1953,6 +2051,8 @@ pub unsafe fn CreateWaitableTimerA(
         set_last_error(ERROR_NOT_ENOUGH_MEMORY);
         return ptr::null_mut();
     };
+    (*obj_at(i)).manual_reset = manual != 0;
+    (*obj_at(i)).timer_gen.store(0, Ordering::Release);
     if !name.is_null() {
         copy_name_a(&mut (*obj_at(i)).name, name);
     }
@@ -1965,7 +2065,7 @@ cole_sys::cole_winapi! {
 pub unsafe fn SetWaitableTimer(
     h: ColeHandle,
     due: *const i64,
-    _period: i32,
+    period: i32,
     _comp: usize,
     _arg: *mut c_void,
     _resume: i32,
@@ -1975,45 +2075,110 @@ pub unsafe fn SetWaitableTimer(
         set_last_error(ERROR_INVALID_HANDLE);
         return 0;
     };
-    if (*obj_at(i)).kind != KIND_TIMER {
+    let o = obj_at(i);
+    if (*o).kind != KIND_TIMER {
         set_last_error(ERROR_INVALID_HANDLE);
         return 0;
     }
-    // due is 100ns intervals; negative = relative
-    let mut delay_ms = 0u32;
+    // due is in 100ns intervals; negative = relative, positive = absolute FILETIME
+    let mut delay_ns: u64 = 0;
     if !due.is_null() {
         let d = *due;
         if d < 0 {
-            delay_ms = ((-d) / 10_000) as u32; // 100ns → ms
-        } else {
-            delay_ms = 0;
+            delay_ns = ((-d) as u64).saturating_mul(100);
+        } else if d > 0 {
+            let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+            if clock_gettime(0, &mut ts) == 0 {
+                let now_ft = ((ts.tv_sec as u64) + 11_644_473_600u64)
+                    .saturating_mul(10_000_000)
+                    .saturating_add((ts.tv_nsec as u64) / 100);
+                let target = d as u64;
+                if target > now_ft {
+                    delay_ns = (target - now_ft).saturating_mul(100);
+                }
+            }
         }
     }
-    // signal after delay on a detached thread
+    let period_ns: u64 = if period > 0 { (period as u64).saturating_mul(1_000_000) } else { 0 };
+    // Increment generation to cancel any previous timer thread on this handle and reset state
+    let tgen = (*o).timer_gen.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    (*o).state.store(0, Ordering::Release);
+
+    #[derive(Copy, Clone)]
     struct TArg {
         idx: usize,
-        ms: u32,
+        tgen: usize,
+        delay_ns: u64,
+        period_ns: u64,
     }
     unsafe extern "C" fn timer_fn(a: *mut c_void) -> *mut c_void {
-        let ta = &*(a as *const TArg);
-        if ta.ms > 0 {
-            crate::cole_time::SleepEx(ta.ms, 0);
-        }
-        let o = obj_at(ta.idx);
-        pthread_mutex_lock(&mut (*o).mutex);
-        (*o).state.store(1, Ordering::Release);
-        pthread_cond_broadcast(&mut (*o).cond);
-        pthread_mutex_unlock(&mut (*o).mutex);
+        let ta = *(a as *const TArg);
         free(a);
+
+        let now_mono_ns = || -> u64 {
+            let mut ts = Timespec { tv_sec: 0, tv_nsec: 0 };
+            if clock_gettime(1, &mut ts) == 0 {
+                (ts.tv_sec as u64)
+                    .saturating_mul(1_000_000_000)
+                    .saturating_add(ts.tv_nsec as u64)
+            } else {
+                0
+            }
+        };
+
+        let mut target_ns = now_mono_ns().saturating_add(ta.delay_ns);
+        loop {
+            let now = now_mono_ns();
+            if target_ns > now {
+                let rem = target_ns - now;
+                let req = Timespec {
+                    tv_sec: (rem / 1_000_000_000) as _,
+                    tv_nsec: (rem % 1_000_000_000) as _,
+                };
+                nanosleep(&req, ptr::null_mut());
+            }
+            let o = obj_at(ta.idx);
+            if (*o).kind != KIND_TIMER
+                || (*o).ref_count.load(Ordering::Acquire) <= 0
+                || (*o).timer_gen.load(Ordering::Acquire) != ta.tgen
+            {
+                break;
+            }
+            pthread_mutex_lock(&mut (*o).mutex);
+            (*o).state.store(1, Ordering::Release);
+            pthread_cond_broadcast(&mut (*o).cond);
+            local_wake_notify();
+            pthread_mutex_unlock(&mut (*o).mutex);
+
+            if ta.period_ns == 0 {
+                break;
+            }
+            target_ns = target_ns.saturating_add(ta.period_ns);
+            let after = now_mono_ns();
+            if target_ns < after {
+                // Avoid burst catch-up if system paused
+                target_ns = after.saturating_add(ta.period_ns);
+            }
+        }
         ptr::null_mut()
     }
+
     let a = malloc(core::mem::size_of::<TArg>()) as *mut TArg;
+    if a.is_null() {
+        return 0;
+    }
     (*a).idx = i;
-    (*a).ms = delay_ms;
+    (*a).tgen = tgen;
+    (*a).delay_ns = delay_ns;
+    (*a).period_ns = period_ns;
     let mut pt = 0usize;
-    pthread_create(&mut pt, ptr::null(), timer_fn, a as *mut c_void);
-    pthread_detach(pt);
-    1
+    if pthread_create(&mut pt, ptr::null(), timer_fn, a as *mut c_void) == 0 {
+        pthread_detach(pt);
+        1
+    } else {
+        free(a as *mut c_void);
+        0
+    }
 }
 }
 
@@ -2406,6 +2571,7 @@ struct TpWait {
 
 const MAX_TP: usize = 64;
 static TP_WORK: SyncCell<[TpWork; MAX_TP]> = SyncCell::new([TpWork { used: false, cb: 0, arg: core::ptr::null_mut() }; MAX_TP]);
+static TP_WORK_PENDING: [AtomicI32; MAX_TP] = [const { AtomicI32::new(0) }; MAX_TP];
 static TP_TIMER: SyncCell<[TpTimer; MAX_TP]> = SyncCell::new([TpTimer {
     used: false, cb: 0, arg: core::ptr::null_mut(), due_ms: -1, period_ms: 0, active: 0,
 }; MAX_TP]);
@@ -2425,6 +2591,7 @@ pub unsafe fn CreateThreadpoolWork(
             t[i].used = true;
             t[i].cb = cb;
             t[i].arg = arg;
+            TP_WORK_PENDING[i].store(0, Ordering::Release);
             return (0xD000_0000usize | i) as *mut c_void;
         }
     }
@@ -2442,6 +2609,7 @@ unsafe extern "C" fn tp_work_trampoline(p: *mut c_void) -> *mut c_void {
             let f: Cb = core::mem::transmute(w.cb);
             f(core::ptr::null_mut(), w.arg, (0xD000_0000usize | i) as *mut c_void);
         }
+        TP_WORK_PENDING[i].fetch_sub(1, Ordering::AcqRel);
     }
     core::ptr::null_mut()
 }
@@ -2452,9 +2620,37 @@ pub unsafe fn SubmitThreadpoolWork(work: *mut c_void) {
     cole_sys::log::cole_trace_api("SubmitThreadpoolWork");
     let i = work as usize & 0xFFFF;
     if i == 0 || i >= MAX_TP { return; }
+    TP_WORK_PENDING[i].fetch_add(1, Ordering::AcqRel);
     let mut tid = 0usize;
-    pthread_create(&mut tid, core::ptr::null(), tp_work_trampoline, i as *mut c_void);
-    pthread_detach(tid);
+    let rc = pthread_create(&mut tid, core::ptr::null(), tp_work_trampoline, i as *mut c_void);
+    if rc == 0 {
+        pthread_detach(tid);
+    } else {
+        TP_WORK_PENDING[i].fetch_sub(1, Ordering::AcqRel);
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn WaitForThreadpoolWorkCallbacks(work: *mut c_void, _cancel_pending: i32) {
+    cole_sys::log::cole_trace_api("WaitForThreadpoolWorkCallbacks");
+    let i = work as usize & 0xFFFF;
+    if i == 0 || i >= MAX_TP { return; }
+    for _ in 0..30_000 {
+        if TP_WORK_PENDING[i].load(Ordering::Acquire) <= 0 {
+            break;
+        }
+        let req = Timespec { tv_sec: 0, tv_nsec: 1_000_000 };
+        nanosleep(&req, core::ptr::null_mut());
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn WaitForThreadpoolWaitCallbacks(_wait: *mut c_void, _cancel_pending: i32) {
+    cole_sys::log::cole_trace_api("WaitForThreadpoolWaitCallbacks");
 }
 }
 
@@ -2465,6 +2661,7 @@ pub unsafe fn CloseThreadpoolWork(work: *mut c_void) {
     let i = work as usize & 0xFFFF;
     if i > 0 && i < MAX_TP {
         (*TP_WORK.get())[i].used = false;
+        TP_WORK_PENDING[i].store(0, Ordering::Release);
     }
 }
 }
@@ -2686,6 +2883,7 @@ pub unsafe fn QueueUserAPC(
             (*o).apc_fn.store(pfn_apc, Ordering::Release);
             pthread_mutex_lock(&mut (*o).mutex);
             pthread_cond_broadcast(&mut (*o).cond);
+    local_wake_notify();
             pthread_mutex_unlock(&mut (*o).mutex);
             return 1;
         }
@@ -2761,6 +2959,7 @@ pub unsafe fn TerminateThread(h_thread: ColeHandle, dw_exit_code: u32) -> i32 {
             (*o).state.store(1, Ordering::Release);
             pthread_mutex_lock(&mut (*o).mutex);
             pthread_cond_broadcast(&mut (*o).cond);
+    local_wake_notify();
             pthread_mutex_unlock(&mut (*o).mutex);
         }
     }
@@ -2776,7 +2975,7 @@ pub unsafe fn CancelWaitableTimer(h_timer: ColeHandle) -> i32 {
     if let Some(i) = idx(h_timer) {
         let o = obj_at(i);
         if !o.is_null() && (*o).kind == KIND_TIMER {
-            (*o).state.store(0, Ordering::Release);
+            (*o).timer_gen.fetch_add(1, Ordering::AcqRel);
             set_last_error(0);
             return 1;
         }

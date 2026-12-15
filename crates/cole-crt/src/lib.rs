@@ -1,7 +1,7 @@
 //! Cero dependencia de `glibc` (`NEEDED: ninguno`).
 //! `libcole-crt.so` — Runtime C/C++ (UCRT, MSVCRT, MSVCP140/100) 100% `no_std`.
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 #[path = "nt_hooks.rs"]
 pub mod nt_hooks;
@@ -581,6 +581,16 @@ pub unsafe extern "C" fn cole_crt_resolve_symbol(name: *const u8, len: usize) ->
         b"_fpclassf" => return fn_addr(crate::ext::gnu_ucrt_fpclassf as *const ()),
         b"_statusfp" | b"_clearfp" => return fn_addr(crate::ext::gnu_ucrt_statusfp as *const ()),
         b"wcrtomb_s" => return fn_addr(crate::ext::gnu_ucrt_wcrtomb_s as *const ()),
+        b"terminate" => return fn_addr(crate::ext::gnu_ucrt_abort as *const ()),
+        b"_register_thread_local_exe_atexit_callback" => return fn_addr(cole_crt_reg_tls_atexit as *const ()),
+        b"_get_initial_wide_environment" => return fn_addr(cole_crt_get_initial_wide_env as *const ()),
+        b"_seh_filter_exe" | b"_seh_filter_dll" => return fn_addr(cole_crt_seh_filter as *const ()),
+        b"_callnewh" => return fn_addr(cole_crt_callnewh as *const ()),
+        b"_set_fmode" => return fn_addr(cole_crt_set_fmode as *const ()),
+        b"___lc_locale_name_func" => return fn_addr(cole_crt_lc_locale_name_func as *const ()),
+        b"_lock_locales" => return fn_addr(cole_crt_lock_locales as *const ()),
+        b"_unlock_locales" => return fn_addr(cole_crt_unlock_locales as *const ()),
+        b"_flushall" => return fn_addr(cole_crt_flushall as *const ()),
         _ => 0,
     }
 }
@@ -595,3 +605,110 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
+
+static CRT_TLS_ATEXIT_CB: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static CRT_FMODE_VAL: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0x4000);
+static CRT_LOCALE_LOCK: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
+static CRT_WIDE_ENVP: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+static CRT_LC_C_WIDE: [u16; 2] = [b'C' as u16, 0];
+static mut CRT_LC_NAMES: [*mut u16; 6] = [core::ptr::null_mut(); 6];
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_reg_tls_atexit(cb: *mut core::ffi::c_void) {
+    CRT_TLS_ATEXIT_CB.store(cb as usize, core::sync::atomic::Ordering::Release);
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_get_initial_wide_env() -> *mut *mut u16 {
+    let cached = CRT_WIDE_ENVP.load(core::sync::atomic::Ordering::Acquire);
+    if cached != 0 {
+        return cached as *mut *mut u16;
+    }
+    let envp = cole_sys::vtable::shared_runtime().crt_environ;
+    let mut count = 0usize;
+    if !envp.is_null() {
+        while !(*envp.add(count)).is_null() {
+            count += 1;
+        }
+    }
+    let arr = (cole_sys::vtable::host_vtable().calloc)(count + 1, core::mem::size_of::<*mut u16>()) as *mut *mut u16;
+    if arr.is_null() {
+        return core::ptr::null_mut();
+    }
+    for i in 0..count {
+        let s = *envp.add(i);
+        let mut slen = 0usize;
+        while *s.add(slen) != 0 {
+            slen += 1;
+        }
+        let w = (cole_sys::vtable::host_vtable().calloc)(slen + 1, 2) as *mut u16;
+        if !w.is_null() {
+            for j in 0..slen {
+                *w.add(j) = *s.add(j) as u16;
+            }
+            *w.add(slen) = 0;
+        }
+        *arr.add(i) = w;
+    }
+    *arr.add(count) = core::ptr::null_mut();
+    CRT_WIDE_ENVP.store(arr as usize, core::sync::atomic::Ordering::Release);
+    arr
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_seh_filter(_code: u32, _ep: *mut core::ffi::c_void) -> i32 {
+    0 // EXCEPTION_CONTINUE_SEARCH
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_callnewh(_size: usize) -> i32 {
+    0
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_set_fmode(mode: i32) -> i32 {
+    if mode != 0x4000 && mode != 0x8000 {
+        return 22; // EINVAL
+    }
+    CRT_FMODE_VAL.store(mode, core::sync::atomic::Ordering::Release);
+    0
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_lc_locale_name_func() -> *mut *mut u16 {
+    let p = CRT_LC_C_WIDE.as_ptr() as *mut u16;
+    for i in 0..6 {
+        CRT_LC_NAMES[i] = p;
+    }
+    CRT_LC_NAMES.as_mut_ptr()
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_lock_locales() {
+    while CRT_LOCALE_LOCK
+        .compare_exchange_weak(0, 1, core::sync::atomic::Ordering::Acquire, core::sync::atomic::Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_unlock_locales() {
+    CRT_LOCALE_LOCK.store(0, core::sync::atomic::Ordering::Release);
+}
+}
+
+cole_sys::cole_cdecl! {
+pub unsafe fn cole_crt_flushall() -> i32 {
+    let _ = crate::ext::gnu_ucrt_fflush(core::ptr::null_mut());
+    0
+}
+}

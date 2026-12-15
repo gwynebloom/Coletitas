@@ -746,6 +746,117 @@ pub unsafe fn SetupDiGetDeviceRegistryPropertyA(
 }
 }
 
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDeviceInstanceIdA(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    device_instance_id: *mut u8,
+    device_instance_id_size: u32,
+    required_size: *mut u32,
+) -> i32 {
+    const ID: &[u8] = b"ROOT\\COLETITAS\\0000\0";
+    if !required_size.is_null() {
+        *required_size = ID.len() as u32;
+    }
+    if device_instance_id.is_null() || (device_instance_id_size as usize) < ID.len() {
+        set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    core::ptr::copy_nonoverlapping(ID.as_ptr(), device_instance_id, ID.len());
+    set_last_error(0);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDeviceInstanceIdW(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    device_instance_id: *mut u16,
+    device_instance_id_size: u32,
+    required_size: *mut u32,
+) -> i32 {
+    const ID: &[u8] = b"ROOT\\COLETITAS\\0000\0";
+    if !required_size.is_null() {
+        *required_size = ID.len() as u32;
+    }
+    if device_instance_id.is_null() || (device_instance_id_size as usize) < ID.len() {
+        set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    for (i, &b) in ID.iter().enumerate() {
+        *device_instance_id.add(i) = b as u16;
+    }
+    set_last_error(0);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetDevicePropertyW(
+    _device_info_set: *mut c_void,
+    _device_info_data: *mut c_void,
+    _property_key: *const c_void,
+    _property_type: *mut u32,
+    _property_buffer: *mut u8,
+    _property_buffer_size: u32,
+    required_size: *mut u32,
+    _flags: u32,
+) -> i32 {
+    if !required_size.is_null() {
+        *required_size = 0;
+    }
+    set_last_error(1168); // ERROR_NOT_FOUND
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiCreateDeviceInfoList(
+    _class_guid: *const c_void,
+    _hwnd_parent: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetClassDevsExA(
+    _class_guid: *const c_void,
+    _enumerator: *const u8,
+    _hwnd_parent: *mut c_void,
+    _flags: u32,
+    _device_info_set: *mut c_void,
+    _machine_name: *const u8,
+    _reserved: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
+}
+}
+
+cole_sys::cole_winapi! {
+#[unsafe(no_mangle)]
+pub unsafe fn SetupDiGetClassDevsExW(
+    _class_guid: *const c_void,
+    _enumerator: *const u16,
+    _hwnd_parent: *mut c_void,
+    _flags: u32,
+    _device_info_set: *mut c_void,
+    _machine_name: *const u16,
+    _reserved: *mut c_void,
+) -> *mut c_void {
+    set_last_error(0);
+    SYNTH_HDEVINFO as *mut c_void
+}
+}
+
 // =============================================================================
 // HID.DLL — HidD_* y HidP_*
 // =============================================================================

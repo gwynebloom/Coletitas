@@ -184,12 +184,13 @@ pub unsafe fn gnu_k32_get_proc_address(
 
         // Ordinal?
         if (proc_name as usize) < 0x10000 {
-            return find_export_in_module(
-                mod_base,
-                is_virtual,
-                None,
-                (proc_name as usize & 0xFFFF) as u16,
-            );
+            let ord = (proc_name as usize & 0xFFFF) as u16;
+            let addr = find_export_in_module(mod_base, is_virtual, None, ord);
+            if addr == 0 {
+                cole_log_hex("[ld-cole.so] ", "GetProcAddress FALLO ordinal=", ord as u64);
+                cole_log_hex("[ld-cole.so] ", "  en mod_base=", mod_base as u64);
+            }
+            return addr;
         }
 
         let mut len = 0usize;
@@ -218,7 +219,13 @@ pub unsafe fn gnu_k32_get_proc_address(
             return 0;
         }
         if is_virtual {
-            return crate::sym_router::resolve_cole_symbol(slice);
+            let addr = crate::sym_router::resolve_cole_symbol(slice);
+            if addr == 0 {
+                if let Ok(sym_s) = core::str::from_utf8(slice) {
+                    cole_log("[ld-cole.so] GetProcAddress FALLO: ", sym_s);
+                }
+            }
+            return addr;
         }
 
         // Intentar export table del PE real

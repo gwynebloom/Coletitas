@@ -1,7 +1,7 @@
 //! Cero dependencia de `glibc` (`NEEDED: ninguno`).
 //! `libcole-nt.so` — Subsistema ejecutivo NT / KERNEL32 / NTDLL / PSAPI / Version 100% `no_std`.
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 #[path = "ext_hooks.rs"]
 pub mod ext_hooks;
@@ -863,6 +863,7 @@ pub unsafe extern "C" fn cole_nt_resolve_symbol(name: *const u8, len: usize) -> 
         b"CreateSemaphoreW" => return fn_addr(crate::cole_sync::CreateSemaphoreW as *const ()),
         b"CreateThreadpoolWork" => return fn_addr(crate::cole_sync::CreateThreadpoolWork as *const ()),
         b"SubmitThreadpoolWork" => return fn_addr(crate::cole_sync::SubmitThreadpoolWork as *const ()),
+        b"WaitForThreadpoolWorkCallbacks" => return fn_addr(crate::cole_sync::WaitForThreadpoolWorkCallbacks as *const ()),
         b"CloseThreadpoolWork" => return fn_addr(crate::cole_sync::CloseThreadpoolWork as *const ()),
         b"CreateThreadpoolTimer" => return fn_addr(crate::cole_sync::CreateThreadpoolTimer as *const ()),
         b"SetThreadpoolTimer" => return fn_addr(crate::cole_sync::SetThreadpoolTimer as *const ()),
@@ -870,6 +871,7 @@ pub unsafe extern "C" fn cole_nt_resolve_symbol(name: *const u8, len: usize) -> 
         b"CloseThreadpoolTimer" => return fn_addr(crate::cole_sync::CloseThreadpoolTimer as *const ()),
         b"CreateThreadpoolWait" => return fn_addr(crate::cole_sync::CreateThreadpoolWait as *const ()),
         b"SetThreadpoolWait" => return fn_addr(crate::cole_sync::SetThreadpoolWait as *const ()),
+        b"WaitForThreadpoolWaitCallbacks" => return fn_addr(crate::cole_sync::WaitForThreadpoolWaitCallbacks as *const ()),
         b"CloseThreadpoolWait" => return fn_addr(crate::cole_sync::CloseThreadpoolWait as *const ()),
         b"FreeLibraryWhenCallbackReturns" => return fn_addr(crate::cole_sync::FreeLibraryWhenCallbackReturns as *const ()),
         b"FlushProcessWriteBuffers" => return fn_addr(crate::nt_sys::FlushProcessWriteBuffers as *const ()),
@@ -1156,6 +1158,30 @@ pub unsafe extern "C" fn cole_nt_resolve_symbol(name: *const u8, len: usize) -> 
         b"SuspendThread" => return fn_addr(crate::cole_sync::SuspendThread as *const ()),
         b"ResumeThread" => return fn_addr(crate::cole_sync::ResumeThread as *const ()),
         b"GetThreadTimes" => return fn_addr(crate::cole_sync::GetThreadTimes as *const ()),
+        b"QueryThreadCycleTime" => return fn_addr(crate::cole_sync::QueryThreadCycleTime as *const ()),
+        b"QueryProcessCycleTime" => return fn_addr(crate::cole_sync::QueryProcessCycleTime as *const ()),
+        b"NtQuerySystemInformation" | b"ZwQuerySystemInformation" => return fn_addr(NtQuerySystemInformation as *const ()),
+        b"NtQuerySystemInformationEx" | b"ZwQuerySystemInformationEx" => return fn_addr(NtQuerySystemInformationEx as *const ()),
+        b"RtlGetVersion" => return fn_addr(RtlGetVersion as *const ()),
+        b"RtlGetNtVersionNumbers" => return fn_addr(RtlGetNtVersionNumbers as *const ()),
+        b"NtQueryInformationProcess" | b"ZwQueryInformationProcess" => return fn_addr(NtQueryInformationProcess as *const ()),
+        b"NtQueryPerformanceCounter" | b"ZwQueryPerformanceCounter" => return fn_addr(NtQueryPerformanceCounter as *const ()),
+        b"NtYieldExecution" | b"ZwYieldExecution" => return fn_addr(NtYieldExecution as *const ()),
+        b"NtClose" | b"ZwClose" => return fn_addr(NtClose as *const ()),
+        b"NtQueryVirtualMemory" | b"ZwQueryVirtualMemory" => return fn_addr(NtQueryVirtualMemory as *const ()),
+        b"QueryUnbiasedInterruptTime" => return fn_addr(QueryUnbiasedInterruptTime as *const ()),
+        b"QueryUnbiasedInterruptTimePrecise" => return fn_addr(QueryUnbiasedInterruptTimePrecise as *const ()),
+        b"QueryInterruptTime" => return fn_addr(QueryInterruptTime as *const ()),
+        b"QueryInterruptTimePrecise" => return fn_addr(QueryInterruptTimePrecise as *const ()),
+        b"GetPhysicallyInstalledSystemMemory" => return fn_addr(GetPhysicallyInstalledSystemMemory as *const ()),
+        b"EnumSystemLocalesEx" => return fn_addr(EnumSystemLocalesEx as *const ()),
+        b"ResolveLocaleName" => return fn_addr(ResolveLocaleName as *const ()),
+        b"IsValidLocaleName" => return fn_addr(IsValidLocaleName as *const ()),
+        b"LCIDToLocaleName" => return fn_addr(LCIDToLocaleName as *const ()),
+        b"LocaleNameToLCID" => return fn_addr(LocaleNameToLCID as *const ()),
+        b"GetProcessMitigationPolicy" => return fn_addr(GetProcessMitigationPolicy as *const ()),
+        b"SetThreadInformation" => return fn_addr(SetThreadInformation as *const ()),
+        b"GetThreadInformation" => return fn_addr(GetThreadInformation as *const ()),
         b"GetThreadContext" => return fn_addr(crate::cole_sync::GetThreadContext as *const ()),
         b"CreateWaitableTimerA" => return fn_addr(crate::cole_sync::CreateWaitableTimerA as *const ()),
         b"SetWaitableTimer" => return fn_addr(crate::cole_sync::SetWaitableTimer as *const ()),
@@ -1503,6 +1529,28 @@ pub unsafe extern "C" fn cole_nt_resolve_symbol(name: *const u8, len: usize) -> 
         b"GlobalSize" => return fn_addr(GlobalSize as *const ()),
         b"GlobalUnlock" => return fn_addr(GlobalUnlock as *const ()),
         b"WNetGetUniversalNameW" => return fn_addr(WNetGetUniversalNameW as *const ()),
+        b"CreateActCtxW" => return fn_addr(CreateActCtxW as *const ()),
+        b"ActivateActCtx" => return fn_addr(ActivateActCtx as *const ()),
+        b"DeactivateActCtx" => return fn_addr(DeactivateActCtx as *const ()),
+        b"ReleaseActCtx" => return fn_addr(ReleaseActCtx as *const ()),
+        b"IsWow64Process" => return fn_addr(IsWow64Process as *const ()),
+        b"InitializeContext" => return fn_addr(InitializeContext as *const ()),
+        b"CopyContext" => return fn_addr(CopyContext as *const ()),
+        b"GetEnabledXStateFeatures" => return fn_addr(GetEnabledXStateFeatures as *const ()),
+        b"LocateXStateFeature" => return fn_addr(LocateXStateFeature as *const ()),
+        b"SetXStateFeaturesMask" => return fn_addr(SetXStateFeaturesMask as *const ()),
+        b"CreateMemoryResourceNotification" => return fn_addr(CreateMemoryResourceNotification as *const ()),
+        b"GetNumaProcessorNodeEx" => return fn_addr(GetNumaProcessorNodeEx as *const ()),
+        b"GetProcessGroupAffinity" => return fn_addr(GetProcessGroupAffinity as *const ()),
+        b"GetThreadGroupAffinity" => return fn_addr(GetThreadGroupAffinity as *const ()),
+        b"SetThreadGroupAffinity" => return fn_addr(SetThreadGroupAffinity as *const ()),
+        b"GetThreadIdealProcessorEx" => return fn_addr(GetThreadIdealProcessorEx as *const ()),
+        b"SetThreadIdealProcessorEx" => return fn_addr(SetThreadIdealProcessorEx as *const ()),
+        b"VirtualAllocExNuma" => return fn_addr(VirtualAllocExNuma as *const ()),
+        b"IsProcessInJob" => return fn_addr(IsProcessInJob as *const ()),
+        b"QueryInformationJobObject" => return fn_addr(QueryInformationJobObject as *const ()),
+        b"RaiseFailFastException" => return fn_addr(RaiseFailFastException as *const ()),
+        b"WerRegisterRuntimeExceptionModule" => return fn_addr(WerRegisterRuntimeExceptionModule as *const ()),
         b"cole_nt_handle_fd" => return fn_addr(crate::ext_hooks::cole_nt_handle_fd as *const ()),
         b"cole_nt_on_close_host_fd" => return fn_addr(crate::ext_hooks::cole_nt_on_close_host_fd as *const ()),
         b"cole_nt_raise_exception_with_ctx" => return fn_addr(crate::ext_hooks::cole_nt_raise_exception_with_ctx as *const ()),
@@ -1522,3 +1570,1025 @@ fn panic(_info: &core::panic::PanicInfo) -> ! {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_eh_personality() {}
+
+static NEXT_ACTCTX_ID: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0x000A_0001);
+
+cole_sys::cole_winapi! {
+pub unsafe fn CreateActCtxW(p_act_ctx: *const core::ffi::c_void) -> cole_sys::types::ColeHandle {
+    if p_act_ctx.is_null() {
+        cole_sys::types::set_last_error(87);
+        return (!0usize) as cole_sys::types::ColeHandle;
+    }
+    NEXT_ACTCTX_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed) as cole_sys::types::ColeHandle
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn ActivateActCtx(h_act_ctx: cole_sys::types::ColeHandle, cookie: *mut usize) -> i32 {
+    if !cookie.is_null() {
+        *cookie = (h_act_ctx as usize).max(1);
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn DeactivateActCtx(_flags: u32, _cookie: usize) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn ReleaseActCtx(_h_act_ctx: cole_sys::types::ColeHandle) {}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn IsWow64Process(_h_proc: cole_sys::types::ColeHandle, wow64: *mut i32) -> i32 {
+    if wow64.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    #[cfg(target_pointer_width = "64")]
+    { *wow64 = 0; }
+    #[cfg(target_pointer_width = "32")]
+    { *wow64 = 1; }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn InitializeContext(
+    buf: *mut core::ffi::c_void,
+    flags: u32,
+    ctx_out: *mut *mut core::ffi::c_void,
+    ctx_len: *mut u32,
+) -> i32 {
+    if ctx_len.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    #[cfg(target_pointer_width = "64")]
+    const NEED: u32 = 0x500;
+    #[cfg(target_pointer_width = "32")]
+    const NEED: u32 = 0x300;
+    if buf.is_null() || *ctx_len < NEED {
+        *ctx_len = NEED;
+        cole_sys::types::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    let aligned = ((buf as usize) + 15) & !15usize;
+    let ctx_ptr = aligned as *mut u8;
+    #[cfg(target_pointer_width = "64")]
+    const CTX_SIZE: usize = 0x4D0;
+    #[cfg(target_pointer_width = "32")]
+    const CTX_SIZE: usize = 0x2CC;
+    core::ptr::write_bytes(ctx_ptr, 0, CTX_SIZE);
+    #[cfg(target_pointer_width = "64")]
+    { *(ctx_ptr.add(0x30) as *mut u32) = flags & !0x0010_0040; }
+    #[cfg(target_pointer_width = "32")]
+    { *(ctx_ptr as *mut u32) = flags & !0x0001_0040; }
+    if !ctx_out.is_null() {
+        *ctx_out = ctx_ptr as *mut core::ffi::c_void;
+    }
+    *ctx_len = NEED;
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CopyContext(dst: *mut core::ffi::c_void, _flags: u32, src: *mut core::ffi::c_void) -> i32 {
+    if dst.is_null() || src.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    #[cfg(target_pointer_width = "64")]
+    const CTX_SIZE: usize = 0x4D0;
+    #[cfg(target_pointer_width = "32")]
+    const CTX_SIZE: usize = 0x2CC;
+    core::ptr::copy_nonoverlapping(src as *const u8, dst as *mut u8, CTX_SIZE);
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetEnabledXStateFeatures() -> u64 {
+    0x3 // XSTATE_MASK_LEGACY_FLOATING_POINT | XSTATE_MASK_LEGACY_SSE
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SetXStateFeaturesMask(_ctx: *mut core::ffi::c_void, _mask: u64) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn LocateXStateFeature(
+    ctx: *mut core::ffi::c_void,
+    feature_id: u32,
+    len: *mut u32,
+) -> *mut core::ffi::c_void {
+    if ctx.is_null() {
+        return core::ptr::null_mut();
+    }
+    if feature_id == 0 || feature_id == 1 {
+        if !len.is_null() {
+            *len = 512;
+        }
+        #[cfg(target_pointer_width = "64")]
+        return (ctx as *mut u8).add(0x100) as *mut core::ffi::c_void;
+        #[cfg(target_pointer_width = "32")]
+        return (ctx as *mut u8).add(0xCC) as *mut core::ffi::c_void;
+    }
+    if !len.is_null() {
+        *len = 0;
+    }
+    core::ptr::null_mut()
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn CreateMemoryResourceNotification(notif_type: u32) -> cole_sys::types::ColeHandle {
+    // 0 = LowMemoryResourceNotification (non-signaled), 1 = HighMemoryResourceNotification (signaled)
+    let initial = if notif_type == 1 { 1 } else { 0 };
+    crate::cole_sync::CreateEventW(core::ptr::null_mut(), 1, initial, core::ptr::null())
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetNumaProcessorNodeEx(_proc_num: *const u16, node_num: *mut u16) -> i32 {
+    if !node_num.is_null() {
+        *node_num = 0;
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetProcessGroupAffinity(
+    _h_proc: cole_sys::types::ColeHandle,
+    group_count: *mut u16,
+    group_array: *mut u16,
+) -> i32 {
+    if group_count.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    if *group_count < 1 || group_array.is_null() {
+        *group_count = 1;
+        cole_sys::types::set_last_error(122); // ERROR_INSUFFICIENT_BUFFER
+        return 0;
+    }
+    *group_count = 1;
+    *group_array = 0;
+    1
+}
+}
+
+#[repr(C)]
+struct WinGroupAffinity {
+    mask: usize,
+    group: u16,
+    reserved: [u16; 3],
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetThreadGroupAffinity(
+    _h_thread: cole_sys::types::ColeHandle,
+    aff: *mut core::ffi::c_void,
+) -> i32 {
+    if aff.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    let mut linux_mask: usize = 0;
+    let r = cole_sys::posix::sched_getaffinity(
+        0,
+        core::mem::size_of::<usize>(),
+        &mut linux_mask as *mut usize as *mut u8,
+    );
+    let mask = if r >= 0 && linux_mask != 0 { linux_mask } else { 1 };
+    let out = aff as *mut WinGroupAffinity;
+    (*out).mask = mask;
+    (*out).group = 0;
+    (*out).reserved = [0; 3];
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SetThreadGroupAffinity(
+    h_thread: cole_sys::types::ColeHandle,
+    aff: *const core::ffi::c_void,
+    prev: *mut core::ffi::c_void,
+) -> i32 {
+    if aff.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    if !prev.is_null() {
+        let _ = GetThreadGroupAffinity(h_thread, prev);
+    }
+    let ga = &*(aff as *const WinGroupAffinity);
+    if ga.mask != 0 {
+        let m = ga.mask;
+        let _ = cole_sys::posix::sched_setaffinity(
+            0,
+            core::mem::size_of::<usize>(),
+            &m as *const usize as *const u8,
+        );
+    }
+    1
+}
+}
+
+#[repr(C)]
+struct ColeWinProcNumber {
+    group: u16,
+    number: u8,
+    reserved: u8,
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetThreadIdealProcessorEx(
+    _h_thread: cole_sys::types::ColeHandle,
+    ideal: *mut core::ffi::c_void,
+) -> i32 {
+    if ideal.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    let cpu = cole_sys::posix::sched_getcpu();
+    let out = ideal as *mut ColeWinProcNumber;
+    (*out).group = 0;
+    (*out).number = if cpu >= 0 { (cpu & 0xFF) as u8 } else { 0 };
+    (*out).reserved = 0;
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SetThreadIdealProcessorEx(
+    h_thread: cole_sys::types::ColeHandle,
+    ideal: *const core::ffi::c_void,
+    prev: *mut core::ffi::c_void,
+) -> i32 {
+    if ideal.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    if !prev.is_null() {
+        let _ = GetThreadIdealProcessorEx(h_thread, prev);
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn VirtualAllocExNuma(
+    h_proc: cole_sys::types::ColeHandle,
+    addr: *mut core::ffi::c_void,
+    size: usize,
+    alloc_type: u32,
+    protect: u32,
+    _nnd_preferred: u32,
+) -> *mut core::ffi::c_void {
+    crate::cole_virt::VirtualAllocEx(h_proc, addr, size, alloc_type, protect)
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn IsProcessInJob(
+    _h_proc: cole_sys::types::ColeHandle,
+    _h_job: cole_sys::types::ColeHandle,
+    result: *mut i32,
+) -> i32 {
+    if !result.is_null() {
+        *result = 0;
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryInformationJobObject(
+    _h_job: cole_sys::types::ColeHandle,
+    _info_class: u32,
+    info: *mut core::ffi::c_void,
+    info_len: u32,
+    ret_len: *mut u32,
+) -> i32 {
+    if !info.is_null() && info_len > 0 {
+        core::ptr::write_bytes(info as *mut u8, 0, info_len as usize);
+    }
+    if !ret_len.is_null() {
+        *ret_len = info_len;
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn RaiseFailFastException(
+    _ex_rec: *const core::ffi::c_void,
+    _ctx_rec: *const core::ffi::c_void,
+    _flags: u32,
+) -> ! {
+    cole_sys::log::cole_log("[cole-nt] ", "RaiseFailFastException invocado -> exit_group(1)");
+    cole_sys::posix::exit_group(1);
+    loop { core::hint::spin_loop(); }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn WerRegisterRuntimeExceptionModule(
+    _dll_path: *const u16,
+    _ctx: *mut core::ffi::c_void,
+) -> i32 {
+    0 // S_OK
+}
+}
+
+
+// =============================================================================
+// NtQuerySystemInformation / NtQuerySystemInformationEx (v78)
+// =============================================================================
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtQuerySystemInformation(
+    system_information_class: u32,
+    system_information: *mut core::ffi::c_void,
+    system_information_length: u32,
+    return_length: *mut u32,
+) -> i32 {
+    const STATUS_SUCCESS: i32 = 0;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = -1073741820; // 0xC0000004
+    const STATUS_INVALID_PARAMETER: i32 = -1073741811;    // 0xC000000D
+    const STATUS_NOT_IMPLEMENTED: i32 = -1073741822;      // 0xC0000002
+
+    let ncpu = {
+        let n = cole_sys::posix::sysconf(84); // _SC_NPROCESSORS_ONLN
+        if n > 0 && n <= 64 { n as u32 } else { 4 }
+    };
+    let phys_pages = {
+        let p = cole_sys::posix::sysconf(85); // _SC_PHYS_PAGES
+        if p > 0 { p as u32 } else { 1024 * 1024 }
+    };
+
+    match system_information_class {
+        // SystemBasicInformation (0)
+        0 => {
+            #[repr(C)]
+            struct SysBasicInfo {
+                reserved: u32,
+                timer_resolution: u32,
+                page_size: u32,
+                number_of_physical_pages: u32,
+                lowest_physical_page_number: u32,
+                highest_physical_page_number: u32,
+                allocation_granularity: u32,
+                minimum_user_mode_address: usize,
+                maximum_user_mode_address: usize,
+                active_processors_affinity_mask: usize,
+                number_of_processors: u8,
+            }
+            let needed = core::mem::size_of::<SysBasicInfo>() as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let mask: usize = if ncpu >= (core::mem::size_of::<usize>() as u32 * 8) {
+                !0usize
+            } else {
+                (1usize << ncpu) - 1
+            };
+            #[cfg(target_arch = "x86_64")]
+            let max_user: usize = 0x0000_7FFE_FFFF_0000;
+            #[cfg(target_arch = "x86")]
+            let max_user: usize = 0x7FFE_FFFF;
+            let info = SysBasicInfo {
+                reserved: 0,
+                timer_resolution: 156250,
+                page_size: 4096,
+                number_of_physical_pages: phys_pages,
+                lowest_physical_page_number: 1,
+                highest_physical_page_number: phys_pages,
+                allocation_granularity: 65536,
+                minimum_user_mode_address: 0x10000,
+                maximum_user_mode_address: max_user,
+                active_processors_affinity_mask: mask,
+                number_of_processors: ncpu as u8,
+            };
+            core::ptr::write_unaligned(system_information as *mut SysBasicInfo, info);
+            STATUS_SUCCESS
+        }
+        // SystemProcessorInformation (1)
+        1 => {
+            #[repr(C)]
+            struct SysProcInfo {
+                processor_architecture: u16,
+                processor_level: u16,
+                processor_revision: u16,
+                maximum_processors: u16,
+                processor_feature_bits: u32,
+            }
+            let needed = core::mem::size_of::<SysProcInfo>() as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            #[cfg(target_arch = "x86_64")]
+            let arch: u16 = 9; // PROCESSOR_ARCHITECTURE_AMD64
+            #[cfg(target_arch = "x86")]
+            let arch: u16 = 0; // PROCESSOR_ARCHITECTURE_INTEL
+            let info = SysProcInfo {
+                processor_architecture: arch,
+                processor_level: 6,
+                processor_revision: 0x3A09,
+                maximum_processors: ncpu as u16,
+                processor_feature_bits: 0,
+            };
+            core::ptr::write_unaligned(system_information as *mut SysProcInfo, info);
+            STATUS_SUCCESS
+        }
+        // SystemPerformanceInformation (2)
+        2 => {
+            let needed: u32 = 312;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            core::ptr::write_bytes(system_information as *mut u8, 0, needed as usize);
+            STATUS_SUCCESS
+        }
+        // SystemTimeOfDayInformation (3)
+        3 => {
+            #[repr(C)]
+            struct SysTodInfo {
+                boot_time: i64,
+                current_time: i64,
+                time_zone_bias: i64,
+                time_zone_id: u32,
+                reserved: u32,
+                boot_time_bias: u64,
+                sleep_time_bias: u64,
+            }
+            let needed = core::mem::size_of::<SysTodInfo>() as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let mut rt = cole_sys::futex::Timespec { tv_sec: 0, tv_nsec: 0 };
+            let mut mono = cole_sys::futex::Timespec { tv_sec: 0, tv_nsec: 0 };
+            let _ = cole_sys::posix::clock_gettime(0, &mut rt);
+            let _ = cole_sys::posix::clock_gettime(1, &mut mono);
+            const EPOCH_DIFF_100NS: i64 = 116_444_736_000_000_000;
+            let cur_ft = EPOCH_DIFF_100NS
+                + (rt.tv_sec as i64) * 10_000_000
+                + (rt.tv_nsec as i64) / 100;
+            let up_100ns = (mono.tv_sec as i64) * 10_000_000 + (mono.tv_nsec as i64) / 100;
+            let info = SysTodInfo {
+                boot_time: cur_ft - up_100ns,
+                current_time: cur_ft,
+                time_zone_bias: 0,
+                time_zone_id: 0,
+                reserved: 0,
+                boot_time_bias: 0,
+                sleep_time_bias: 0,
+            };
+            core::ptr::write_unaligned(system_information as *mut SysTodInfo, info);
+            STATUS_SUCCESS
+        }
+        // SystemProcessInformation (5)
+        5 => {
+            // Estructura SYSTEM_PROCESS_INFORMATION (x64: 256 bytes, x86: 184 bytes) + 1 hilo (80/64 bytes) + ImageName UTF-16
+            #[cfg(target_arch = "x86_64")]
+            const PROC_HDR: usize = 256;
+            #[cfg(target_arch = "x86")]
+            const PROC_HDR: usize = 184;
+            #[cfg(target_arch = "x86_64")]
+            const THD_SZ: usize = 80;
+            #[cfg(target_arch = "x86")]
+            const THD_SZ: usize = 64;
+            const IMG_NAME: &[u16] = &[
+                b'p' as u16, b'r' as u16, b'o' as u16, b'c' as u16, b'e' as u16,
+                b's' as u16, b's' as u16, b'.' as u16, b'e' as u16, b'x' as u16,
+                b'e' as u16, 0,
+            ];
+            let name_bytes = IMG_NAME.len() * 2;
+            let needed = (PROC_HDR + THD_SZ + name_bytes) as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let base = system_information as *mut u8;
+            core::ptr::write_bytes(base, 0, needed as usize);
+            // NextEntryOffset = 0 (offset 0), NumberOfThreads = 1 (offset 4)
+            core::ptr::write_unaligned(base.add(4) as *mut u32, 1u32);
+            // ImageName UNICODE_STRING (offset 0x38 en x64 y x86)
+            let name_ptr = base.add(PROC_HDR + THD_SZ) as *mut u16;
+            core::ptr::copy_nonoverlapping(IMG_NAME.as_ptr(), name_ptr, IMG_NAME.len());
+            core::ptr::write_unaligned(base.add(0x38) as *mut u16, ((IMG_NAME.len() - 1) * 2) as u16);
+            core::ptr::write_unaligned(base.add(0x3A) as *mut u16, name_bytes as u16);
+            #[cfg(target_arch = "x86_64")]
+            {
+                core::ptr::write_unaligned(base.add(0x40) as *mut usize, name_ptr as usize);
+                core::ptr::write_unaligned(base.add(0x48) as *mut i32, 8); // BasePriority
+                core::ptr::write_unaligned(base.add(0x50) as *mut usize, cole_sys::posix::getpid() as usize); // UniqueProcessId
+            }
+            #[cfg(target_arch = "x86")]
+            {
+                core::ptr::write_unaligned(base.add(0x3C) as *mut usize, name_ptr as usize);
+                core::ptr::write_unaligned(base.add(0x40) as *mut i32, 8); // BasePriority
+                core::ptr::write_unaligned(base.add(0x44) as *mut usize, cole_sys::posix::getpid() as usize); // UniqueProcessId
+            }
+            STATUS_SUCCESS
+        }
+        // SystemProcessorPerformanceInformation (8)
+        8 => {
+            let entry_sz: u32 = 48;
+            let needed = entry_sz * ncpu;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < entry_sz {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let write_len = (system_information_length / entry_sz).min(ncpu) * entry_sz;
+            core::ptr::write_bytes(system_information as *mut u8, 0, write_len as usize);
+            let mut mono = cole_sys::futex::Timespec { tv_sec: 0, tv_nsec: 0 };
+            let _ = cole_sys::posix::clock_gettime(1, &mut mono);
+            let ticks = (mono.tv_sec as i64) * 10_000_000 + (mono.tv_nsec as i64) / 100;
+            let count = (write_len / entry_sz) as usize;
+            let base = system_information as *mut u8;
+            for i in 0..count {
+                core::ptr::write_unaligned(base.add(i * 48) as *mut i64, ticks); // IdleTime
+            }
+            if !return_length.is_null() {
+                *return_length = write_len;
+            }
+            STATUS_SUCCESS
+        }
+        // SystemNumaProcessorMap (55)
+        55 => {
+            let needed = (8 + core::mem::size_of::<usize>()) as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            core::ptr::write_bytes(system_information as *mut u8, 0, system_information_length as usize);
+            let mask: usize = if ncpu >= (core::mem::size_of::<usize>() as u32 * 8) {
+                !0usize
+            } else {
+                (1usize << ncpu) - 1
+            };
+            core::ptr::write_unaligned((system_information as *mut u8).add(8) as *mut usize, mask);
+            STATUS_SUCCESS
+        }
+        // SystemCodeIntegrityInformation (103)
+        103 => {
+            let needed: u32 = 8;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if system_information.is_null() || system_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let p = system_information as *mut u32;
+            *p = 8;
+            *p.add(1) = 1; // CODEINTEGRITY_OPTION_ENABLED
+            STATUS_SUCCESS
+        }
+        _ => {
+            if !return_length.is_null() {
+                *return_length = 0;
+            }
+            let _ = STATUS_INVALID_PARAMETER;
+            STATUS_NOT_IMPLEMENTED
+        }
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtQuerySystemInformationEx(
+    system_information_class: u32,
+    _input_buffer: *mut core::ffi::c_void,
+    _input_buffer_length: u32,
+    system_information: *mut core::ffi::c_void,
+    system_information_length: u32,
+    return_length: *mut u32,
+) -> i32 {
+    NtQuerySystemInformation(
+        system_information_class,
+        system_information,
+        system_information_length,
+        return_length,
+    )
+}
+}
+
+
+// =============================================================================
+// RtlGetVersion / RtlGetNtVersionNumbers / NtQueryInformationProcess / etc. (v79)
+// =============================================================================
+
+cole_sys::cole_winapi! {
+pub unsafe fn RtlGetVersion(lp_version_info: *mut core::ffi::c_void) -> i32 {
+    if lp_version_info.is_null() {
+        return -1073741811; // STATUS_INVALID_PARAMETER
+    }
+    let p = lp_version_info as *mut u8;
+    let sz = core::ptr::read_unaligned(p as *const u32);
+    // RTL_OSVERSIONINFOW = 276 bytes, RTL_OSVERSIONINFOEXW = 284 bytes
+    let clear_len = if sz >= 284 { 284 } else if sz >= 276 { 276 } else { 20 };
+    core::ptr::write_bytes(p.add(4), 0, clear_len - 4);
+    core::ptr::write_unaligned(p.add(4) as *mut u32, 10);    // dwMajorVersion = Windows 10
+    core::ptr::write_unaligned(p.add(8) as *mut u32, 0);     // dwMinorVersion = 0
+    core::ptr::write_unaligned(p.add(12) as *mut u32, 19045); // dwBuildNumber = 22H2
+    core::ptr::write_unaligned(p.add(16) as *mut u32, 2);    // VER_PLATFORM_WIN32_NT
+    if sz >= 284 {
+        // wServicePackMajor (276), wServicePackMinor (278), wSuiteMask (280), wProductType (282)
+        core::ptr::write_unaligned(p.add(280) as *mut u16, 0x0100); // VER_SUITE_SINGLEUSERTS
+        *p.add(282) = 1; // VER_NT_WORKSTATION
+    }
+    0 // STATUS_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn RtlGetNtVersionNumbers(major: *mut u32, minor: *mut u32, build: *mut u32) {
+    if !major.is_null() {
+        *major = 10;
+    }
+    if !minor.is_null() {
+        *minor = 0;
+    }
+    if !build.is_null() {
+        *build = 0xF000_0000 | 19045;
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtQueryInformationProcess(
+    _process_handle: cole_sys::types::ColeHandle,
+    process_information_class: u32,
+    process_information: *mut core::ffi::c_void,
+    process_information_length: u32,
+    return_length: *mut u32,
+) -> i32 {
+    const STATUS_SUCCESS: i32 = 0;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = -1073741820;
+    match process_information_class {
+        // ProcessBasicInformation (0)
+        0 => {
+            #[repr(C)]
+            struct ProcBasicInfo {
+                exit_status: i32,
+                peb_base_address: usize,
+                affinity_mask: usize,
+                base_priority: i32,
+                unique_process_id: usize,
+                inherited_from_unique_process_id: usize,
+            }
+            let needed = core::mem::size_of::<ProcBasicInfo>() as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if process_information.is_null() || process_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            let info = ProcBasicInfo {
+                exit_status: 259, // STILL_ACTIVE
+                peb_base_address: 0,
+                affinity_mask: 0xF,
+                base_priority: 8,
+                unique_process_id: cole_sys::posix::getpid() as usize,
+                inherited_from_unique_process_id: 1,
+            };
+            core::ptr::write_unaligned(process_information as *mut ProcBasicInfo, info);
+            STATUS_SUCCESS
+        }
+        // ProcessDebugPort (7) / ProcessWow64Information (26) -> 0 (not debugged / not WoW64)
+        7 | 26 => {
+            let needed = core::mem::size_of::<usize>() as u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if process_information.is_null() || process_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            core::ptr::write_unaligned(process_information as *mut usize, 0);
+            STATUS_SUCCESS
+        }
+        // ProcessDebugFlags (31) -> 1 (PROCESS_DEBUG_INHERIT = not debugged)
+        31 => {
+            let needed = 4u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if process_information.is_null() || process_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            core::ptr::write_unaligned(process_information as *mut u32, 1);
+            STATUS_SUCCESS
+        }
+        // ProcessHandleCount (20)
+        20 => {
+            let needed = 4u32;
+            if !return_length.is_null() {
+                *return_length = needed;
+            }
+            if process_information.is_null() || process_information_length < needed {
+                return STATUS_INFO_LENGTH_MISMATCH;
+            }
+            core::ptr::write_unaligned(process_information as *mut u32, 64);
+            STATUS_SUCCESS
+        }
+        _ => {
+            if !process_information.is_null() && process_information_length > 0 {
+                core::ptr::write_bytes(process_information as *mut u8, 0, process_information_length as usize);
+            }
+            if !return_length.is_null() {
+                *return_length = process_information_length;
+            }
+            STATUS_SUCCESS
+        }
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtQueryPerformanceCounter(counter: *mut i64, freq: *mut i64) -> i32 {
+    if !counter.is_null() {
+        let _ = crate::cole_time::QueryPerformanceCounter(counter);
+    }
+    if !freq.is_null() {
+        let _ = crate::cole_time::QueryPerformanceFrequency(freq);
+    }
+    0 // STATUS_SUCCESS
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtYieldExecution() -> i32 {
+    let _ = cole_sys::posix::sched_yield();
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtClose(handle: cole_sys::types::ColeHandle) -> i32 {
+    let _ = crate::cole_fs::CloseHandle(handle);
+    0
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn NtQueryVirtualMemory(
+    _process_handle: cole_sys::types::ColeHandle,
+    base_address: *const core::ffi::c_void,
+    memory_information_class: u32,
+    memory_information: *mut core::ffi::c_void,
+    memory_information_length: usize,
+    return_length: *mut usize,
+) -> i32 {
+    if memory_information_class == 0 {
+        let n = crate::k32_ntdll::gnu_k32_virtual_query(
+            base_address as cole_sys::types::ColePtr,
+            memory_information as *mut cole_sys::types::ColeMemoryBasicInformation,
+            memory_information_length,
+        );
+        if !return_length.is_null() {
+            *return_length = n;
+        }
+        return if n > 0 { 0 } else { -1073741811 };
+    }
+    if !return_length.is_null() {
+        *return_length = 0;
+    }
+    -1073741822 // STATUS_NOT_IMPLEMENTED
+}
+}
+
+
+// =============================================================================
+// InterruptTime + Memory + NLS Locale + Mitigation APIs para CoreCLR (v80)
+// =============================================================================
+
+#[inline]
+unsafe fn mono_100ns() -> u64 {
+    let mut ts = cole_sys::futex::Timespec { tv_sec: 0, tv_nsec: 0 };
+    let _ = cole_sys::posix::clock_gettime(1, &mut ts); // CLOCK_MONOTONIC
+    (ts.tv_sec as u64)
+        .saturating_mul(10_000_000)
+        .saturating_add((ts.tv_nsec as u64) / 100)
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryUnbiasedInterruptTime(unbiased_time: *mut u64) -> i32 {
+    if unbiased_time.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    *unbiased_time = mono_100ns();
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryUnbiasedInterruptTimePrecise(unbiased_time: *mut u64) {
+    if !unbiased_time.is_null() {
+        *unbiased_time = mono_100ns();
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryInterruptTime(interrupt_time: *mut u64) {
+    if !interrupt_time.is_null() {
+        *interrupt_time = mono_100ns();
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn QueryInterruptTimePrecise(interrupt_time: *mut u64) {
+    if !interrupt_time.is_null() {
+        *interrupt_time = mono_100ns();
+    }
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetPhysicallyInstalledSystemMemory(total_memory_kb: *mut u64) -> i32 {
+    if total_memory_kb.is_null() {
+        cole_sys::types::set_last_error(87);
+        return 0;
+    }
+    let pages = cole_sys::posix::sysconf(85); // _SC_PHYS_PAGES
+    let pg_sz = cole_sys::posix::sysconf(30); // _SC_PAGESIZE
+    let kb = if pages > 0 && pg_sz > 0 {
+        ((pages as u64).saturating_mul(pg_sz as u64)) / 1024
+    } else {
+        16 * 1024 * 1024
+    };
+    *total_memory_kb = kb;
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn ResolveLocaleName(
+    lp_name_to_resolve: *const u16,
+    lp_locale_name: *mut u16,
+    cch_locale_name: i32,
+) -> i32 {
+    const EN_US: &[u16] = &[b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
+    if lp_name_to_resolve.is_null() || *lp_name_to_resolve == 0 {
+        if cch_locale_name == 0 {
+            return EN_US.len() as i32;
+        }
+        if lp_locale_name.is_null() || (cch_locale_name as usize) < EN_US.len() {
+            cole_sys::types::set_last_error(122);
+            return 0;
+        }
+        core::ptr::copy_nonoverlapping(EN_US.as_ptr(), lp_locale_name, EN_US.len());
+        return EN_US.len() as i32;
+    }
+    let mut len = 0usize;
+    while len < 84 && *lp_name_to_resolve.add(len) != 0 {
+        len += 1;
+    }
+    let needed = (len + 1) as i32;
+    if cch_locale_name == 0 {
+        return needed;
+    }
+    if lp_locale_name.is_null() || cch_locale_name < needed {
+        cole_sys::types::set_last_error(122);
+        return 0;
+    }
+    core::ptr::copy_nonoverlapping(lp_name_to_resolve, lp_locale_name, len);
+    *lp_locale_name.add(len) = 0;
+    needed
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn IsValidLocaleName(lp_locale_name: *const u16) -> i32 {
+    if lp_locale_name.is_null() {
+        return 0;
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn LCIDToLocaleName(
+    locale: u32,
+    lp_name: *mut u16,
+    cch_name: i32,
+    _dw_flags: u32,
+) -> i32 {
+    // 0x007F = LOCALE_INVARIANT -> ""
+    if locale == 0x007F {
+        if cch_name == 0 {
+            return 1;
+        }
+        if !lp_name.is_null() && cch_name >= 1 {
+            *lp_name = 0;
+            return 1;
+        }
+        cole_sys::types::set_last_error(122);
+        return 0;
+    }
+    const EN_US: &[u16] = &[b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
+    if cch_name == 0 {
+        return EN_US.len() as i32;
+    }
+    if lp_name.is_null() || (cch_name as usize) < EN_US.len() {
+        cole_sys::types::set_last_error(122);
+        return 0;
+    }
+    core::ptr::copy_nonoverlapping(EN_US.as_ptr(), lp_name, EN_US.len());
+    EN_US.len() as i32
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn LocaleNameToLCID(lp_name: *const u16, _dw_flags: u32) -> u32 {
+    if lp_name.is_null() || *lp_name == 0 {
+        return 0x007F; // LOCALE_INVARIANT
+    }
+    0x0409 // en-US
+}
+}
+
+type PfnEnumLocalesEx = cole_sys::cole_winapi_ty!(unsafe fn(*const u16, u32, isize) -> i32);
+
+cole_sys::cole_winapi! {
+pub unsafe fn EnumSystemLocalesEx(
+    lp_locale_enum_proc_ex: Option<PfnEnumLocalesEx>,
+    _dw_flags: u32,
+    lparam: isize,
+    _lp_reserved: *mut core::ffi::c_void,
+) -> i32 {
+    if let Some(cb) = lp_locale_enum_proc_ex {
+        const EN_US: &[u16] = &[b'e' as u16, b'n' as u16, b'-' as u16, b'U' as u16, b'S' as u16, 0];
+        let _ = cb(EN_US.as_ptr(), 1, lparam);
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetProcessMitigationPolicy(
+    _h_process: cole_sys::types::ColeHandle,
+    _mitigation_policy: u32,
+    lp_buffer: *mut core::ffi::c_void,
+    dw_length: usize,
+) -> i32 {
+    if !lp_buffer.is_null() && dw_length > 0 {
+        core::ptr::write_bytes(lp_buffer as *mut u8, 0, dw_length);
+    }
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn SetThreadInformation(
+    _h_thread: cole_sys::types::ColeHandle,
+    _thread_info_class: u32,
+    _thread_info: *const core::ffi::c_void,
+    _thread_info_size: u32,
+) -> i32 {
+    1
+}
+}
+
+cole_sys::cole_winapi! {
+pub unsafe fn GetThreadInformation(
+    _h_thread: cole_sys::types::ColeHandle,
+    _thread_info_class: u32,
+    thread_info: *mut core::ffi::c_void,
+    thread_info_size: u32,
+) -> i32 {
+    if !thread_info.is_null() && thread_info_size > 0 {
+        core::ptr::write_bytes(thread_info as *mut u8, 0, thread_info_size as usize);
+    }
+    1
+}
+}

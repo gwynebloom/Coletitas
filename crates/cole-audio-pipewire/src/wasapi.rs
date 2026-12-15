@@ -576,6 +576,9 @@ impl AudioClientState {
                 (*this).thread_handle = 0;
             }
             if !(*this).pa_stream.is_null() {
+                cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI release pa_stream=", (*this).pa_stream as u64);
+                cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI release frames_played=", (*this).frames_played.load(Ordering::Relaxed));
+                cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI release write_frames=", (*this).write_frames.load(Ordering::Relaxed));
                 if let Some(free_fn) = *PA_FREE.get() {
                     free_fn((*this).pa_stream);
                 }
@@ -676,6 +679,7 @@ unsafe extern "C" fn wasapi_pump_thread(arg: *mut c_void) -> *mut c_void {
     if chunk_buf.is_null() {
         return ptr::null_mut();
     }
+    let mut dbg_ticks: u32 = 0;
 
     while !st.stop_thread.load(Ordering::Acquire) {
         if !st.running.load(Ordering::Acquire) {
@@ -727,8 +731,15 @@ unsafe extern "C" fn wasapi_pump_thread(arg: *mut c_void) -> *mut c_void {
                     let rc = write_fn(st.pa_stream, chunk_buf as *const c_void, chunk_bytes, &mut err);
                     if rc >= 0 {
                         wrote_pa = true;
+                    } else if dbg_ticks < 5 {
+                        cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI pa_write err=", err as u64);
                     }
                 }
+            }
+            if dbg_ticks < 2 {
+                cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI pump tick to_read=", to_read as u64);
+                cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI pump ev=", st.event_handle.load(Ordering::Relaxed) as u64);
+                dbg_ticks += 1;
             }
             if !wrote_pa {
                 usleep(period_us);
@@ -1247,6 +1258,7 @@ unsafe fn dev_activate(
         *pp_interface = mgr;
         return S_OK;
     }
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI dev_activate E_NOINTERFACE iid.data1=", (*iid).data1 as u64);
     E_NOINTERFACE
 }
 }
@@ -1820,6 +1832,11 @@ unsafe fn ac_init_internal(
         }
     }
 
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Init flags=", stream_flags as u64);
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Init rate=", st.sample_rate as u64);
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Init buf_frames=", st.buffer_frames as u64);
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Init period_frames=", st.period_frames as u64);
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Init pa_stream=", st.pa_stream as u64);
     st.write_frames.store(0, Ordering::Release);
     st.read_frames.store(0, Ordering::Release);
     st.frames_played.store(0, Ordering::Release);
@@ -1983,6 +2000,7 @@ unsafe fn ac_start(this: *mut c_void) -> i32 {
         }
     }
 
+    cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI Start ev=", st.event_handle.load(Ordering::Acquire) as u64);
     // Immediately kick event-driven render clients so they fill the first period
     if !st.is_capture && (st.stream_flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) != 0 {
         let ev = st.event_handle.load(Ordering::Acquire);
@@ -2109,6 +2127,9 @@ unsafe fn ac_get_service(
         }
         *ppv = ctrl;
         return S_OK;
+    }
+    if !riid.is_null() {
+        cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI GetService E_NOINTERFACE iid.data1=", (*riid).data1 as u64);
     }
     E_NOINTERFACE
 }
@@ -2335,9 +2356,12 @@ unsafe fn rc_get_buffer(
     }
     let avail = st.buffer_frames.saturating_sub(st.padding_frames());
     if num_frames_requested > avail {
+        cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI GetBuffer TOO_LARGE req=", num_frames_requested as u64);
+        cole_sys::log::cole_log_hex("[cole-audio] ", "WASAPI GetBuffer avail=", avail as u64);
         return AUDCLNT_E_BUFFER_TOO_LARGE;
     }
     if st.staging_locked.swap(true, Ordering::AcqRel) {
+        cole_sys::log::cole_log("[cole-audio] ", "WASAPI GetBuffer OUT_OF_ORDER");
         return AUDCLNT_E_OUT_OF_ORDER;
     }
     st.staging_frames = num_frames_requested;

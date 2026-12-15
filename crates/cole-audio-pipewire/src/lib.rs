@@ -4,7 +4,7 @@
 //! preparado también para `dsound.dll`, `xaudio2_*.dll` y `mmdevapi.dll`).
 //! `libcole-audio.so` — Subsistema de Audio de Coletitas (`waveOut*` / `waveIn*` de `WINMM.dll`,
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 use cole_sys::posix::*;
 use cole_sys::vtable::{ColeHostVtable, register_host_vtable};
@@ -301,8 +301,8 @@ unsafe fn notify_wave_callback(slot: &WaveDevSlot, hdev: *mut c_void, msg: u32, 
         return;
     }
     if cb_type == CALLBACK_EVENT {
-        let sym = dlsym(ptr::null_mut(), b"SetEvent\0".as_ptr());
-        if !sym.is_null() {
+        let sym = cole_sys::vtable::resolve_win_symbol(b"SetEvent");
+        if sym != 0 {
             let set_ev: cole_sys::cole_winapi_ty!(unsafe fn(*mut c_void) -> i32) = core::mem::transmute(sym);
             let _ = set_ev(slot.callback as *mut c_void);
         }
@@ -449,6 +449,7 @@ pub unsafe fn waveOutOpen(
                 start_ms: monotonic_ms(),
                 volume: 0xFFFF_FFFF,
             };
+            cole_sys::log::cole_log_hex("[cole-audio] ", "waveOutOpen pa_stream=", pa_ptr as u64);
             let h = wave_handle_of(i);
             *phwo = h;
             let slot_copy = devs[i];
@@ -622,6 +623,7 @@ pub unsafe fn waveOutClose(hwo: *mut c_void) -> u32 {
     };
     let slot_copy = (&*WAVE_DEVS.get())[idx];
     if !slot_copy.pa_stream.is_null() {
+        cole_sys::log::cole_log_hex("[cole-audio] ", "waveOutClose pa_stream=", slot_copy.pa_stream as u64);
         if let Some(pa_free) = *PA_FREE.get() {
             pa_free(slot_copy.pa_stream);
         }
@@ -1261,6 +1263,7 @@ unsafe fn ds_create_sound_buffer(
                 ptr::null(),
                 &mut err,
             );
+            cole_sys::log::cole_log_hex("[cole-audio] ", "DSoundCreateBuf pa_stream=", (*obj).pa_stream as u64);
         }
     }
     *pp_buf = obj as *mut c_void;

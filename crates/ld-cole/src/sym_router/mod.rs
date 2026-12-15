@@ -56,14 +56,14 @@ const PATHS_NT: [&[u8]; 4] = [
     b"./dist/libcole-nt.so\0",
     b"./libcole-nt.so\0",
 ];
-#[cfg(any(target_env = "musl", feature = "musl"))]
+#[cfg(target_env = "musl")]
 const PATHS_CRT: [&[u8]; 4] = [
     b"./dist/libcole-hostc-musl.so\0",
     b"./libcole-hostc-musl.so\0",
     b"target/x86_64-unknown-linux-musl/release/libcole_hostc.so\0",
     b"target/release/libcole_hostc.so\0",
 ];
-#[cfg(not(any(target_env = "musl", feature = "musl")))]
+#[cfg(not(target_env = "musl"))]
 const PATHS_CRT: [&[u8]; 4] = [
     b"./dist/libcole-hostc-glibc.so\0",
     b"./libcole-hostc-glibc.so\0",

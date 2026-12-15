@@ -624,6 +624,13 @@ pub unsafe extern "C" fn cole_ui_resolve_symbol(name_ptr: *const u8, name_len: u
         b"SetupDiDestroyDeviceInfoList" => fn_addr(SetupDiDestroyDeviceInfoList as *const ()),
         b"SetupDiGetDeviceRegistryPropertyW" => fn_addr(SetupDiGetDeviceRegistryPropertyW as *const ()),
         b"SetupDiGetDeviceRegistryPropertyA" => fn_addr(SetupDiGetDeviceRegistryPropertyA as *const ()),
+        b"SetupDiGetDeviceInstanceIdA" => fn_addr(SetupDiGetDeviceInstanceIdA as *const ()),
+        b"SetupDiGetDeviceInstanceIdW" => fn_addr(SetupDiGetDeviceInstanceIdW as *const ()),
+        b"SetupDiGetDevicePropertyW" => fn_addr(SetupDiGetDevicePropertyW as *const ()),
+        b"SetupDiOpenDevRegKey" => fn_addr(SetupDiOpenDevRegKey as *const ()),
+        b"SetupDiCreateDeviceInfoList" => fn_addr(SetupDiCreateDeviceInfoList as *const ()),
+        b"SetupDiGetClassDevsExA" => fn_addr(SetupDiGetClassDevsExA as *const ()),
+        b"SetupDiGetClassDevsExW" => fn_addr(SetupDiGetClassDevsExW as *const ()),
 
         // --- HID.DLL ---
         b"HidD_GetHidGuid" => fn_addr(HidD_GetHidGuid as *const ()),

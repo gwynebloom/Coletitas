@@ -26,9 +26,39 @@ pub const MADV_DONTNEED: i32 = 4;
 pub const MADV_FREE: i32 = 8;
 
 const MAX_TLS_SLOTS: usize = 1088;
-static TLS_SLOTS_BY_TID: SyncCell<[[usize; MAX_TLS_SLOTS]; 256]> = SyncCell::new([[0; MAX_TLS_SLOTS]; 256]);
-static TLS_USED: SyncCell<[bool; MAX_TLS_SLOTS]> = SyncCell::new([false; MAX_TLS_SLOTS]);
+const TLS_DIRECT_SLOTS: usize = 64;
+const TLS_EXPANSION_SLOTS: usize = MAX_TLS_SLOTS - TLS_DIRECT_SLOTS;
+static TLS_USED: [core::sync::atomic::AtomicU8; MAX_TLS_SLOTS] =
+    [const { core::sync::atomic::AtomicU8::new(0) }; MAX_TLS_SLOTS];
 static NEXT_TLS_INDEX: AtomicU32 = AtomicU32::new(1);
+
+#[inline(always)]
+unsafe fn teb_tls_slot_ptr(teb: *mut u8, idx: usize, alloc_expansion: bool) -> *mut usize {
+    unsafe {
+        if idx < TLS_DIRECT_SLOTS {
+            #[cfg(target_pointer_width = "64")]
+            return teb.add(0x1480 + idx * 8) as *mut usize;
+            #[cfg(target_pointer_width = "32")]
+            return teb.add(0x0E10 + idx * 4) as *mut usize;
+        }
+        #[cfg(target_pointer_width = "64")]
+        let exp_field = teb.add(0x1780) as *mut *mut usize;
+        #[cfg(target_pointer_width = "32")]
+        let exp_field = teb.add(0x0F94) as *mut *mut usize;
+        let mut exp = *exp_field;
+        if exp.is_null() {
+            if !alloc_expansion {
+                return core::ptr::null_mut();
+            }
+            exp = calloc(TLS_EXPANSION_SLOTS, core::mem::size_of::<usize>()) as *mut usize;
+            if exp.is_null() {
+                return core::ptr::null_mut();
+            }
+            *exp_field = exp;
+        }
+        exp.add(idx - TLS_DIRECT_SLOTS)
+    }
+}
 
 #[inline(always)]
 pub unsafe fn gnu_ucrt_calloc(nmemb: usize, size: usize) -> *mut c_void {
@@ -73,11 +103,6 @@ pub unsafe fn cole_free_checked(_api: &str, ptr: *mut c_void) -> bool {
     #[cfg(target_arch = "x86")]
     core::arch::asm!("mov {}, esp", out(reg) rsp_now, options(nomem, nostack, preserves_flags));
     if addr >= rsp_now.saturating_sub(0x80_0000) && addr <= rsp_now.saturating_add(0x80_0000) {
-        return false;
-    }
-    // Rechazar punteros dentro de imágenes ELF (.data/.bss/.rodata estáticos)
-    let mut dl_info = [0usize; 4];
-    if cole_sys::posix::dladdr(ptr as *const c_void, dl_info.as_mut_ptr()) != 0 {
         return false;
     }
     true
@@ -169,6 +194,10 @@ pub unsafe fn gnu_k32_set_unhandled_exception_filter(filter: ColePtr) -> ColePtr
 cole_sys::cole_winapi! {
 pub unsafe fn gnu_k32_sleep(milliseconds: u32) {
     unsafe {
+        if milliseconds == 0 {
+            let _ = sched_yield();
+            return;
+        }
         let req = CTimeSpec {
             tv_sec: (milliseconds / 1000) as i64,
             tv_nsec: ((milliseconds % 1000) as i64) * 1_000_000,
@@ -182,16 +211,20 @@ cole_sys::cole_winapi! {
 #[unsafe(no_mangle)]
 pub unsafe fn gnu_k32_tls_alloc() -> u32 {
     unsafe {
-        let used = &mut *TLS_USED.get();
         let hint = (NEXT_TLS_INDEX.load(Ordering::Relaxed) as usize).max(1);
         for off in 0..(MAX_TLS_SLOTS - 1) {
             let idx = 1 + ((hint - 1 + off) % (MAX_TLS_SLOTS - 1));
-            if !used[idx] {
-                used[idx] = true;
+            if TLS_USED[idx]
+                .compare_exchange(0, 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
                 NEXT_TLS_INDEX.store((idx + 1) as u32, Ordering::Relaxed);
-                let slots = &mut *TLS_SLOTS_BY_TID.get();
-                for t in 0..256 {
-                    slots[t][idx] = 0;
+                let teb = current_teb();
+                if is_valid_user_ptr(teb as usize) {
+                    let slot = teb_tls_slot_ptr(teb, idx, false);
+                    if !slot.is_null() {
+                        *slot = 0;
+                    }
                 }
                 return idx as u32;
             }
@@ -209,11 +242,15 @@ pub unsafe fn gnu_k32_tls_get_value(tls_index: u32) -> ColePtr {
         set_last_error(0);
         let idx = tls_index as usize;
         if idx < MAX_TLS_SLOTS {
-            let tslot = (gettid() as usize) % 256;
-            (&*TLS_SLOTS_BY_TID.get())[tslot][idx] as ColePtr
-        } else {
-            core::ptr::null_mut()
+            let teb = current_teb();
+            if is_valid_user_ptr(teb as usize) {
+                let slot = teb_tls_slot_ptr(teb, idx, false);
+                if !slot.is_null() {
+                    return (*slot) as ColePtr;
+                }
+            }
         }
+        core::ptr::null_mut()
     }
 }
 }
@@ -224,21 +261,16 @@ pub unsafe fn gnu_k32_tls_set_value(tls_index: u32, tls_value: ColePtr) -> i32 {
     unsafe {
         let idx = tls_index as usize;
         if idx < MAX_TLS_SLOTS {
-            let tslot = (gettid() as usize) % 256;
-            (&mut *TLS_SLOTS_BY_TID.get())[tslot][idx] = tls_value as usize;
-            if idx < 64 {
-                let teb = current_teb();
-                if is_valid_user_ptr(teb as usize) {
-                    #[cfg(target_pointer_width = "64")]
-                    { *(teb.add(0x1480 + idx * 8) as *mut usize) = tls_value as usize; }
-                    #[cfg(target_pointer_width = "32")]
-                    { *(teb.add(0x0E10 + idx * 4) as *mut usize) = tls_value as usize; }
+            let teb = current_teb();
+            if is_valid_user_ptr(teb as usize) {
+                let slot = teb_tls_slot_ptr(teb, idx, true);
+                if !slot.is_null() {
+                    *slot = tls_value as usize;
+                    return 1;
                 }
             }
-            1
-        } else {
-            0
         }
+        0
     }
 }
 }
@@ -273,11 +305,14 @@ pub unsafe fn gnu_k32_tls_free(tls_index: u32) -> i32 {
     unsafe {
         let idx = tls_index as usize;
         if idx > 0 && idx < MAX_TLS_SLOTS {
-            (&mut *TLS_USED.get())[idx] = false;
-            let slots = &mut *TLS_SLOTS_BY_TID.get();
-            for t in 0..256 {
-                slots[t][idx] = 0;
+            let teb = current_teb();
+            if is_valid_user_ptr(teb as usize) {
+                let slot = teb_tls_slot_ptr(teb, idx, false);
+                if !slot.is_null() {
+                    *slot = 0;
+                }
             }
+            TLS_USED[idx].store(0, Ordering::Release);
         }
         1
     }
@@ -364,6 +399,7 @@ static VALLOC_REGIONS: SyncCell<[VAllocRegion; MAX_VALLOC_REGIONS]> = SyncCell::
     };
     MAX_VALLOC_REGIONS
 ]);
+static VALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
 static VALLOC_LOCK: core::sync::atomic::AtomicI32 = core::sync::atomic::AtomicI32::new(0);
 
 unsafe fn valloc_lock() {
@@ -380,54 +416,64 @@ unsafe fn valloc_unlock() {
 }
 
 unsafe fn valloc_record(base: usize, size: usize, alloc_protect: u32) {
-    valloc_lock();
-    let t = &mut *VALLOC_REGIONS.get();
-    let mut empty: Option<usize> = None;
-    let mut same: Option<usize> = None;
-    for (i, slot) in t.iter().enumerate() {
-        if slot.base == base {
-            same = Some(i);
-            break;
+    unsafe {
+        valloc_lock();
+        let t = &mut *VALLOC_REGIONS.get();
+        let n = VALLOC_COUNT.load(Ordering::Relaxed);
+        let mut found = false;
+        for i in 0..n {
+            if t[i].base == base {
+                t[i] = VAllocRegion { base, size, alloc_protect };
+                found = true;
+                break;
+            }
         }
-        if slot.base == 0 && empty.is_none() {
-            empty = Some(i);
+        if !found && n < MAX_VALLOC_REGIONS {
+            t[n] = VAllocRegion { base, size, alloc_protect };
+            VALLOC_COUNT.store(n + 1, Ordering::Relaxed);
         }
+        valloc_unlock();
     }
-    if let Some(i) = same.or(empty) {
-        t[i] = VAllocRegion { base, size, alloc_protect };
-    }
-    valloc_unlock();
 }
 
 unsafe fn valloc_find(addr: usize) -> Option<VAllocRegion> {
-    valloc_lock();
-    let t = &*VALLOC_REGIONS.get();
-    let mut r = None;
-    for slot in t.iter() {
-        if slot.base != 0 && addr >= slot.base && addr < slot.base.saturating_add(slot.size) {
-            r = Some(*slot);
-            break;
+    unsafe {
+        valloc_lock();
+        let t = &*VALLOC_REGIONS.get();
+        let n = VALLOC_COUNT.load(Ordering::Relaxed);
+        let mut r = None;
+        for i in 0..n {
+            let slot = t[i];
+            if slot.base != 0 && addr >= slot.base && addr < slot.base.saturating_add(slot.size) {
+                r = Some(slot);
+                break;
+            }
         }
+        valloc_unlock();
+        r
     }
-    valloc_unlock();
-    r
 }
 
 unsafe fn valloc_remove(addr: usize) -> Option<VAllocRegion> {
-    valloc_lock();
-    let t = &mut *VALLOC_REGIONS.get();
-    let mut r = None;
-    for slot in t.iter_mut() {
-        if slot.base != 0 && addr >= slot.base && addr < slot.base.saturating_add(slot.size) {
-            r = Some(*slot);
-            slot.base = 0;
-            slot.size = 0;
-            slot.alloc_protect = 0;
-            break;
+    unsafe {
+        valloc_lock();
+        let t = &mut *VALLOC_REGIONS.get();
+        let n = VALLOC_COUNT.load(Ordering::Relaxed);
+        let mut r = None;
+        for i in 0..n {
+            let slot = t[i];
+            if slot.base != 0 && addr >= slot.base && addr < slot.base.saturating_add(slot.size) {
+                r = Some(slot);
+                let last = n - 1;
+                t[i] = t[last];
+                t[last] = VAllocRegion { base: 0, size: 0, alloc_protect: 0 };
+                VALLOC_COUNT.store(last, Ordering::Relaxed);
+                break;
+            }
         }
+        valloc_unlock();
+        r
     }
-    valloc_unlock();
-    r
 }
 
 fn parse_hex_range_line(line: &[u8]) -> Option<(usize, usize, [u8; 4])> {

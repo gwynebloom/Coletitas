@@ -155,8 +155,14 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
     context: *mut ContextX64,
     handler_data: *mut *mut c_void,
     establisher_frame: *mut u64,
-    _context_pointers: *mut c_void,
+    context_pointers: *mut c_void,
 ) -> *mut c_void {
+    #[repr(C)]
+    struct KNonvolatileContextPointers {
+        floating_context: [*mut [u64; 2]; 16],
+        integer_context: [*mut u64; 16],
+    }
+    let ctx_ptrs = context_pointers as *mut KNonvolatileContextPointers;
     unsafe {
         if !handler_data.is_null() {
             *handler_data = core::ptr::null_mut();
@@ -240,6 +246,9 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
                         if is_valid_user_ptr(rsp as usize) {
                             let val = *(rsp as *const u64);
                             ctx_set_nonvol(context, info_op, val);
+                            if !ctx_ptrs.is_null() && (info_op as usize) < 16 {
+                                (*ctx_ptrs).integer_context[info_op as usize] = rsp as *mut u64;
+                            }
                         }
                         rsp = rsp.wrapping_add(8);
                     }
@@ -267,6 +276,9 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
                         if is_valid_user_ptr(addr as usize) {
                             let val = *(addr as *const u64);
                             ctx_set_nonvol(context, info_op, val);
+                            if !ctx_ptrs.is_null() && (info_op as usize) < 16 {
+                                (*ctx_ptrs).integer_context[info_op as usize] = addr as *mut u64;
+                            }
                         }
                     }
                     UWOP_SAVE_NONVOL_FAR => {
@@ -277,6 +289,9 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
                         if is_valid_user_ptr(addr as usize) {
                             let val = *(addr as *const u64);
                             ctx_set_nonvol(context, info_op, val);
+                            if !ctx_ptrs.is_null() && (info_op as usize) < 16 {
+                                (*ctx_ptrs).integer_context[info_op as usize] = addr as *mut u64;
+                            }
                         }
                     }
                     UWOP_SAVE_XMM128 => {
@@ -285,6 +300,10 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
                         if (info_op as usize) < 16 && is_valid_user_ptr(addr as usize) {
                             (*context).xmm[info_op as usize] =
                                 core::ptr::read_unaligned(addr as *const [u64; 2]);
+                            if !ctx_ptrs.is_null() {
+                                (*ctx_ptrs).floating_context[info_op as usize] =
+                                    addr as *mut [u64; 2];
+                            }
                         }
                     }
                     UWOP_SAVE_XMM128_FAR => {
@@ -295,6 +314,10 @@ pub unsafe extern "win64" fn gnu_rtl_virtual_unwind(
                         if (info_op as usize) < 16 && is_valid_user_ptr(addr as usize) {
                             (*context).xmm[info_op as usize] =
                                 core::ptr::read_unaligned(addr as *const [u64; 2]);
+                            if !ctx_ptrs.is_null() {
+                                (*ctx_ptrs).floating_context[info_op as usize] =
+                                    addr as *mut [u64; 2];
+                            }
                         }
                     }
                     UWOP_PUSH_MACHFRAME => {

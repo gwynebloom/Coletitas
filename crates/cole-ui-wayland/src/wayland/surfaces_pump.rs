@@ -631,8 +631,6 @@ unsafe fn wl_pump(d: *mut WlDisplay, timeout_ms: i32) {
         return;
     }
     unsafe {
-        wl_display_dispatch_pending(d);
-        wl_display_flush(d);
         while wl_display_prepare_read(d) != 0 {
             wl_display_dispatch_pending(d);
         }
@@ -640,11 +638,11 @@ unsafe fn wl_pump(d: *mut WlDisplay, timeout_ms: i32) {
         let mut pfd = PollFd { fd: wl_display_get_fd(d), events: 1, revents: 0 };
         if poll(&mut pfd, 1, timeout_ms) > 0 && (pfd.revents & 1) != 0 {
             wl_display_read_events(d);
+            wl_display_dispatch_pending(d);
+            wl_display_flush(d);
         } else {
             wl_display_cancel_read(d);
         }
-        wl_display_dispatch_pending(d);
-        wl_display_flush(d);
     }
     WL_PUMP_LOCK.store(0, Ordering::Release);
 }

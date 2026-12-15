@@ -3,7 +3,7 @@
 //! con nombres `Nt*`. Cada export `Nt*` redirige a la implementación interna `Cole*`.
 //! `libcole-ntsup.so` — soporte para aplicaciones que llaman a ntdll/ntoskrnl
 #![no_std]
-#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, suspicious_runtime_symbol_definitions, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
+#![allow(unsafe_op_in_unsafe_fn, unused_unsafe, unused_imports, unused_variables, unused_mut, unused_assignments, unused_parens, dead_code, non_snake_case, non_camel_case_types, non_upper_case_globals, static_mut_refs, clashing_extern_declarations, improper_ctypes_definitions, improper_ctypes, unreachable_code, unreachable_patterns)]
 
 use cole_sys::posix::*;
 use cole_sys::vtable::{ColeHostVtable, register_host_vtable};
