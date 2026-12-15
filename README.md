@@ -1,4 +1,5 @@
 # Coletitas (Alpha)
+[![Donate with PayPal](https://img.shields.io/badge/Donate-PayPal-00457C?style=for-the-badge&logo=paypal)](https://paypal.me/ezequielgon101)
 
 **Coletitas** is an experimental, pure-Rust (Edition 2024) Windows PE64 (`x86_64`) and PE32 (`x86`) compatibility layer for Linux, built around modular `no_std` `.so` runtime libraries backed directly by native Linux subsystems (glibc, Wayland, Vulkan/EGL, PipeWire/PulseAudio, OpenSSL).
 
